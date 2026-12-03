@@ -114,6 +114,33 @@
       }
     }
 
+    /* 手機版安全區域與防橫向捲動優化 */
+    .mobile-safe-bottom {
+      padding-bottom: max(0.375rem, env(safe-area-inset-bottom));
+    }
+
+    .mobile-main-pad {
+      padding-bottom: calc(5.75rem + env(safe-area-inset-bottom));
+    }
+
+    /* 模擬手機窄框預覽模式（方便在桌機預覽區直接看手機畫面） */
+    body.phone-preview-mode #phonePreviewShell {
+      max-width: 412px;
+      margin: 0.75rem auto 5.5rem auto;
+      border-radius: 2rem;
+      border: 6px solid #1E3A2A;
+      box-shadow: 0 24px 60px rgba(19, 38, 27, 0.28);
+      background-color: #F4F1E8;
+      overflow: hidden;
+    }
+
+    body.phone-preview-mode .md\:hidden.fixed.bottom-0 {
+      max-width: 400px;
+      left: 50%;
+      transform: translateX(-50%);
+      border-radius: 1.25rem 1.25rem 0 0;
+    }
+
     /* 山林地圖色調微調：讓底圖更偏向自然苔綠與暖土色調 */
     .forest-tint-map .leaflet-tile-pane {
       filter: saturate(1.14) contrast(0.98) sepia(0.08) hue-rotate(6deg);
@@ -323,12 +350,22 @@
         >
           <span>📖</span>
           <span>登山紀念冊</span>
-          <span id="badge-count-desktop" class="ml-0.5 px-1.5 py-0.2 text-xs rounded-full bg-white/15 text-amber-200">0</span>
+          <span id="badge-count-desktop" class="px-1.5 py-0.5 text-[11px] rounded-full bg-white/15">0</span>
         </button>
       </nav>
 
-      <!-- 快速批次匯入之前的 GPX 按鈕 -->
-      <div class="flex items-center gap-2">
+      <!-- 快速批次匯入之前的 GPX 按鈕 + 手機版畫面預覽切換 -->
+      <div class="flex items-center gap-1.5 sm:gap-2">
+        <button
+          type="button"
+          id="phoneModeToggleBtn"
+          onclick="togglePhonePreviewMode()"
+          class="px-2.5 sm:px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-amber-100 text-xs font-semibold transition flex items-center gap-1"
+          title="切換手機畫面尺寸預覽"
+        >
+          <span>📱</span>
+          <span id="phoneModeLabel">手機畫面</span>
+        </button>
         <input
           type="file"
           id="batchGpxInput"
@@ -340,21 +377,22 @@
         <button
           type="button"
           onclick="document.getElementById('batchGpxInput').click()"
-          class="px-3.5 py-2 rounded-xl bg-amberGlow hover:bg-amber-600 active:scale-[0.98] text-white text-xs sm:text-sm font-semibold shadow transition flex items-center gap-1.5"
+          class="px-3 sm:px-3.5 py-2 rounded-xl bg-amberGlow hover:bg-amber-600 active:scale-[0.98] text-white text-xs sm:text-sm font-semibold shadow transition flex items-center gap-1.5"
           title="一次選擇多個先前的 .gpx 檔批次匯入並點亮山頭"
         >
           <span>✨</span>
-          <span>匯入之前的 GPX</span>
+          <span>匯入 GPX</span>
         </button>
       </div>
     </div>
   </header>
 
   <!-- 暖色訊息提示框（取代 alert） -->
-  <div id="toastContainer" class="fixed bottom-20 md:bottom-6 right-4 z-50 flex flex-col gap-2 max-w-sm pointer-events-none"></div>
+  <div id="toastContainer" class="fixed bottom-24 md:bottom-6 right-3 sm:right-4 z-50 flex flex-col gap-2 max-w-[calc(100vw-1.5rem)] sm:max-w-sm pointer-events-none"></div>
 
   <!-- 主內容區 -->
-  <main class="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 pt-5 pb-24 md:pb-12 space-y-6">
+  <div id="phonePreviewShell" class="flex-1 flex flex-col w-full transition-all duration-300">
+  <main class="flex-1 max-w-6xl w-full mx-auto px-3.5 sm:px-6 pt-4 sm:pt-5 mobile-main-pad md:pb-12 space-y-5 sm:space-y-6">
 
     <!-- 統計指標列 -->
     <section aria-label="登山統計總覽" class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
@@ -426,6 +464,15 @@
           </div>
 
           <div class="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onclick="importSampleGpxDemo()"
+              class="px-3.5 py-2 rounded-xl bg-amberSoft hover:bg-amber-200 border border-amber-300 text-amber-950 text-xs sm:text-sm font-semibold transition flex items-center gap-1.5"
+              title="直接用內建 GPX 軌跡測試點亮玉山主峰與合歡北峰"
+            >
+              <span>🧪</span>
+              <span>一鍵測試 GPX</span>
+            </button>
             <button
               type="button"
               onclick="cycleMapLayerMode()"
@@ -756,9 +803,10 @@
       <div id="journalCardsContainer" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5"></div>
     </section>
   </main>
+  </div>
 
   <!-- 手機版底部固定導覽列 -->
-  <nav class="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-borderTone px-2 py-1.5 shadow-float">
+  <nav class="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-borderTone px-2 pt-1.5 mobile-safe-bottom shadow-float">
     <div class="grid grid-cols-3 gap-1 max-w-md mx-auto">
       <button
         id="nav-mobile-overview"
@@ -1017,6 +1065,7 @@
     let overviewRouteGroup = null;
     let overviewPeakGroup = null;
     let recordLayerMap = new Map();
+    let isPhonePreviewMode = false;
 
     let previewMap = null;
     let previewBaseGroup = null;
@@ -1298,6 +1347,29 @@
       if (!overviewMap) return;
       overviewMap.invalidateSize();
       overviewMap.setView([23.75, 120.96], 7, { animate: true });
+    }
+
+    /**
+     * 切換手機版窄框預覽模式（方便直接在預覽區檢視手機畫面）
+     */
+    function togglePhonePreviewMode() {
+      isPhonePreviewMode = !isPhonePreviewMode;
+      document.body.classList.toggle('phone-preview-mode', isPhonePreviewMode);
+
+      const label = document.getElementById('phoneModeLabel');
+      if (label) {
+        label.textContent = isPhonePreviewMode ? '寬螢幕' : '手機畫面';
+      }
+
+      setTimeout(() => {
+        if (overviewMap) overviewMap.invalidateSize();
+        if (previewMap) previewMap.invalidateSize();
+      }, 220);
+
+      showToast(
+        isPhonePreviewMode ? '已切換為手機畫面預覽模式' : '已恢復全寬畫面模式',
+        'info'
+      );
     }
 
     /**
@@ -2299,6 +2371,11 @@
     }
 
     async function importGpxFilesBatch(files) {
+      if (!Array.isArray(files) || files.length === 0) {
+        showToast('未選取任何 .gpx 檔案，您也可以點「一鍵測試 GPX」立即體驗。', 'info');
+        return;
+      }
+
       let importedCount = 0;
       const litPeakNames = new Set();
       let lastImportedId = null;
@@ -2346,7 +2423,30 @@
           `成功匯入 ${importedCount} 份 GPX，已點亮山頭：${peakSummary}`,
           'success'
         );
+      } else {
+        showToast('沒有成功匯入任何 GPX 軌跡，請確認檔案是否為有效的 .gpx 格式。', 'warning');
       }
+    }
+
+    /**
+     * 一鍵測試 GPX 匯入與山頭點亮（不需外部檔案即可在預覽區測試）
+     */
+    async function importSampleGpxDemo() {
+      const sampleGpxXml = `<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="AnnieMountainClimbDemo">
+  <trk>
+    <name>玉山主峰測試軌跡</name>
+    <trkseg>
+      <trkpt lat="23.4743" lon="120.9338"><ele>2610</ele><time>2026-10-18T05:30:00Z</time></trkpt>
+      <trkpt lat="23.4728" lon="120.9445"><ele>3220</ele><time>2026-10-18T06:40:00Z</time></trkpt>
+      <trkpt lat="23.4712" lon="120.9525"><ele>3680</ele><time>2026-10-18T07:50:00Z</time></trkpt>
+      <trkpt lat="23.4700" lon="120.9573"><ele>3952</ele><time>2026-10-18T08:30:00Z</time></trkpt>
+    </trkseg>
+  </trk>
+</gpx>`;
+
+      const demoFile = new File([sampleGpxXml], 'yushan_main_demo.gpx', { type: 'application/gpx+xml' });
+      await importGpxFilesBatch([demoFile]);
     }
 
     /**
@@ -2454,3 +2554,5 @@
   </script>
 </body>
 </html>
+
+
