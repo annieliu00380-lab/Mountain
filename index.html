@@ -1,0 +1,2456 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Annie's Mountain Climb｜台灣爬山紀念 App</title>
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Google Fonts: Noto Serif TC + Noto Sans TC + Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;600;700&family=Noto+Serif+TC:wght@600;700;900&display=swap"
+    rel="stylesheet"
+  />
+
+  <!-- Leaflet CSS -->
+  <link
+    rel="stylesheet"
+    href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
+    crossorigin=""
+  />
+
+  <!-- Leaflet JS -->
+  <script
+    src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+    integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
+    crossorigin=""
+  ></script>
+
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            forest: '#1E3A2A',
+            forestDark: '#13261B',
+            moss: '#356847',
+            mossLight: '#E5EFE8',
+            timber: '#7C583B',
+            warmBg: '#F4F1E8',
+            cardBg: '#FCFBF7',
+            amberGlow: '#D98218',
+            amberSoft: '#FDECC8',
+            ink: '#1E2A22',
+            muted: '#5D6A60',
+            borderTone: '#DDD7C5'
+          },
+          fontFamily: {
+            serif: ['"Noto Serif TC"', 'Georgia', 'serif'],
+            sans: ['"Noto Sans TC"', '"Inter"', 'sans-serif']
+          },
+          boxShadow: {
+            card: '0 10px 28px -8px rgba(30, 58, 42, 0.10), 0 2px 8px -2px rgba(124, 88, 59, 0.06)',
+            float: '0 16px 38px -10px rgba(19, 38, 27, 0.24)'
+          }
+        }
+      }
+    };
+  </script>
+
+  <style>
+    /* 貼近山林手札風格：紙本米白基底、微弱山林等高線紋理與琥珀山光 */
+    body {
+      background-color: #F4F1E8;
+      background-image:
+        radial-gradient(circle at 12% 8%, rgba(53, 104, 71, 0.08) 0%, transparent 38%),
+        radial-gradient(circle at 88% 18%, rgba(217, 130, 24, 0.08) 0%, transparent 42%),
+        repeating-linear-gradient(
+          -18deg,
+          rgba(30, 58, 42, 0.018) 0px,
+          rgba(30, 58, 42, 0.018) 1px,
+          transparent 1px,
+          transparent 26px
+        );
+      color: #1E2A22;
+      font-family: 'Noto Sans TC', 'Inter', sans-serif;
+      -webkit-tap-highlight-color: transparent;
+      overflow-x: hidden;
+    }
+
+    h1, h2, h3, .font-editorial {
+      font-family: 'Noto Serif TC', Georgia, serif;
+    }
+
+    /* Leaflet 地圖容器高度與圓角 */
+    #overviewMap {
+      width: 100%;
+      height: 56vh;
+      min-height: 360px;
+      max-height: 580px;
+      border-radius: 1.25rem;
+      z-index: 1;
+      background: #E7EFE8;
+    }
+
+    #previewMap {
+      width: 100%;
+      height: 17rem;
+      border-radius: 1rem;
+      z-index: 1;
+      background: #E7EFE8;
+    }
+
+    @media (min-width: 768px) {
+      #overviewMap {
+        height: 480px;
+      }
+      #previewMap {
+        height: 19rem;
+      }
+    }
+
+    /* 山林地圖色調微調：讓底圖更偏向自然苔綠與暖土色調 */
+    .forest-tint-map .leaflet-tile-pane {
+      filter: saturate(1.14) contrast(0.98) sepia(0.08) hue-rotate(6deg);
+    }
+
+    /* 發光山頭標記（Glowing Mountain Beacon） */
+    .peak-beacon-wrapper {
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 36px;
+      height: 36px;
+    }
+
+    .peak-beacon-ring {
+      position: absolute;
+      width: 30px;
+      height: 30px;
+      border-radius: 9999px;
+      background: rgba(217, 130, 24, 0.36);
+      animation: beaconPulse 2.4s infinite ease-out;
+    }
+
+    .peak-beacon-core {
+      position: relative;
+      width: 17px;
+      height: 17px;
+      border-radius: 9999px;
+      background: radial-gradient(circle at 35% 30%, #FFFBEB, #F59E0B 58%, #B45309 100%);
+      border: 2.5px solid #FCFBF7;
+      box-shadow: 0 0 14px rgba(245, 158, 11, 0.95), 0 0 26px rgba(217, 130, 24, 0.72);
+      transition: transform 0.2s ease;
+    }
+
+    .peak-beacon-wrapper:hover .peak-beacon-core {
+      transform: scale(1.22);
+    }
+
+    /* 點亮山頭永久山名標籤樣式 */
+    .leaflet-tooltip.lit-peak-label {
+      background: rgba(30, 58, 42, 0.94);
+      color: #FEF3C7;
+      border: 1px solid rgba(251, 191, 36, 0.65);
+      border-radius: 9999px;
+      padding: 2px 9px;
+      font-family: 'Noto Sans TC', sans-serif;
+      font-size: 11.5px;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+      box-shadow: 0 4px 12px rgba(19, 38, 27, 0.28), 0 0 10px rgba(245, 158, 11, 0.32);
+      white-space: nowrap;
+      pointer-events: auto;
+      cursor: pointer;
+    }
+
+    .leaflet-tooltip.lit-peak-label::before {
+      border-top-color: rgba(30, 58, 42, 0.94);
+    }
+
+    .leaflet-tooltip.lit-peak-label .peak-label-ele {
+      color: #FCD34D;
+      font-weight: 600;
+      margin-left: 3px;
+      font-size: 10.5px;
+    }
+
+    @keyframes beaconPulse {
+      0% {
+        transform: scale(0.75);
+        opacity: 0.92;
+      }
+      75% {
+        transform: scale(1.9);
+        opacity: 0;
+      }
+      100% {
+        transform: scale(1.9);
+        opacity: 0;
+      }
+    }
+
+    /* 軌跡發光效果 */
+    .leaflet-overlay-pane svg path.glow-route-outer {
+      filter: drop-shadow(0 0 7px rgba(217, 130, 24, 0.72));
+    }
+
+    .leaflet-overlay-pane svg path.glow-route-inner {
+      filter: drop-shadow(0 0 3px rgba(254, 243, 199, 0.95));
+    }
+
+    /* Toast 動畫 */
+    @keyframes toastSlideUp {
+      from {
+        opacity: 0;
+        transform: translateY(12px);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+
+    .toast-enter {
+      animation: toastSlideUp 0.25s ease-out forwards;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- 頂部導覽列（山林手札風格 + 可自訂主標題） -->
+  <header class="sticky top-0 z-30 bg-gradient-to-r from-forestDark via-forest to-[#264A35] text-white border-b border-amber-200/20 shadow-md">
+    <div class="max-w-6xl mx-auto px-4 sm:px-6 min-h-16 py-2 flex flex-wrap items-center justify-between gap-3">
+      <!-- 品牌標誌與可編輯主標題 -->
+      <div class="flex items-center gap-3 min-w-0">
+        <button
+          type="button"
+          onclick="switchTab('overview')"
+          class="w-10 h-10 shrink-0 rounded-2xl bg-moss/95 border border-amber-300/35 flex items-center justify-center shadow-inner hover:scale-105 transition-transform"
+          title="回到台灣地圖點亮總覽"
+        >
+          <svg class="w-5 h-5 text-amber-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M8 3l4 8 5-5 5 15H2L8 3z"></path>
+            <circle cx="17" cy="5" r="2" fill="#FBBF24" stroke="none"></circle>
+          </svg>
+        </button>
+
+        <div class="min-w-0">
+          <!-- 一般顯示模式 -->
+          <div id="brandTitleDisplayRow" class="flex items-center gap-2 flex-wrap">
+            <h1
+              id="customAppTitle"
+              onclick="startEditingBrandTitle()"
+              title="點擊可自訂名稱"
+              class="font-editorial text-lg sm:text-xl font-bold tracking-wide text-amber-50 hover:text-amber-200 cursor-pointer truncate"
+            >
+              Annie's Mountain Climb
+            </h1>
+            <button
+              type="button"
+              onclick="startEditingBrandTitle()"
+              class="px-2 py-0.5 rounded-lg bg-white/10 hover:bg-amberGlow hover:text-white text-[11px] text-amber-200 font-medium transition flex items-center gap-1"
+              title="修改主標題名稱"
+            >
+              <span>✏️</span>
+              <span>改名</span>
+            </button>
+          </div>
+
+          <!-- 即時編輯標題模式 -->
+          <div id="brandTitleEditRow" class="hidden items-center gap-1.5 mt-0.5">
+            <input
+              type="text"
+              id="brandTitleInput"
+              maxlength="40"
+              onkeydown="handleTitleInputKeydown(event)"
+              class="px-2.5 py-1 rounded-lg bg-white text-forest text-xs sm:text-sm font-bold focus:outline-none focus:ring-2 focus:ring-amberGlow w-44 sm:w-56"
+              placeholder="輸入你的爬山紀念名稱"
+            />
+            <button
+              type="button"
+              onclick="saveBrandTitle()"
+              class="px-2.5 py-1 rounded-lg bg-amberGlow hover:bg-amber-600 text-white text-xs font-semibold transition"
+            >
+              儲存
+            </button>
+            <button
+              type="button"
+              onclick="cancelEditingBrandTitle()"
+              class="px-2 py-1 rounded-lg bg-white/15 hover:bg-white/25 text-white text-xs transition"
+            >
+              取消
+            </button>
+          </div>
+
+          <p class="text-[11px] sm:text-xs text-emerald-100/80 truncate">
+            台灣爬山紀念 · 山林軌跡與點亮手札
+          </p>
+        </div>
+      </div>
+
+      <!-- 桌機版分頁切換 -->
+      <nav class="hidden md:flex items-center gap-1.5 bg-forestDark/80 p-1 rounded-2xl border border-white/10">
+        <button
+          id="nav-desktop-overview"
+          type="button"
+          onclick="switchTab('overview')"
+          class="px-4 py-2 rounded-xl text-sm font-medium transition-all flex items-center gap-2 bg-amberGlow text-white shadow"
+        >
+          <span>🗺️</span>
+          <span>台灣地圖點亮</span>
+        </button>
+        <button
+          id="nav-desktop-upload"
+          type="button"
+          onclick="switchTab('upload')"
+          class="px-4 py-2 rounded-xl text-sm font-medium transition-all flex items-center gap-2 text-emerald-100/85 hover:text-white hover:bg-white/10"
+        >
+          <span>➕</span>
+          <span>新增 / 匯入 GPX</span>
+        </button>
+        <button
+          id="nav-desktop-journal"
+          type="button"
+          onclick="switchTab('journal')"
+          class="px-4 py-2 rounded-xl text-sm font-medium transition-all flex items-center gap-2 text-emerald-100/85 hover:text-white hover:bg-white/10"
+        >
+          <span>📖</span>
+          <span>登山紀念冊</span>
+          <span id="badge-count-desktop" class="ml-0.5 px-1.5 py-0.2 text-xs rounded-full bg-white/15 text-amber-200">0</span>
+        </button>
+      </nav>
+
+      <!-- 快速批次匯入之前的 GPX 按鈕 -->
+      <div class="flex items-center gap-2">
+        <input
+          type="file"
+          id="batchGpxInput"
+          accept=".gpx,application/gpx+xml,text/xml"
+          multiple
+          class="hidden"
+          onchange="handleBatchGpxImport(event)"
+        />
+        <button
+          type="button"
+          onclick="document.getElementById('batchGpxInput').click()"
+          class="px-3.5 py-2 rounded-xl bg-amberGlow hover:bg-amber-600 active:scale-[0.98] text-white text-xs sm:text-sm font-semibold shadow transition flex items-center gap-1.5"
+          title="一次選擇多個先前的 .gpx 檔批次匯入並點亮山頭"
+        >
+          <span>✨</span>
+          <span>匯入之前的 GPX</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- 暖色訊息提示框（取代 alert） -->
+  <div id="toastContainer" class="fixed bottom-20 md:bottom-6 right-4 z-50 flex flex-col gap-2 max-w-sm pointer-events-none"></div>
+
+  <!-- 主內容區 -->
+  <main class="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 pt-5 pb-24 md:pb-12 space-y-6">
+
+    <!-- 統計指標列 -->
+    <section aria-label="登山統計總覽" class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+      <div class="bg-cardBg rounded-2xl p-4 sm:p-5 border border-borderTone shadow-card flex flex-col justify-between">
+        <div class="flex items-center justify-between text-muted text-xs sm:text-sm font-medium">
+          <span>累計爬山次數</span>
+          <span class="w-8 h-8 rounded-xl bg-mossLight text-moss flex items-center justify-center text-base">🥾</span>
+        </div>
+        <div class="mt-2 flex items-baseline gap-1.5">
+          <span id="statClimbCount" class="font-editorial text-2xl sm:text-3xl font-bold text-forest">0</span>
+          <span class="text-xs text-muted">次行程</span>
+        </div>
+      </div>
+
+      <div class="bg-cardBg rounded-2xl p-4 sm:p-5 border border-borderTone shadow-card flex flex-col justify-between">
+        <div class="flex items-center justify-between text-muted text-xs sm:text-sm font-medium">
+          <span>總累計里程</span>
+          <span class="w-8 h-8 rounded-xl bg-mossLight text-moss flex items-center justify-center text-base">🧭</span>
+        </div>
+        <div class="mt-2 flex items-baseline gap-1.5">
+          <span id="statTotalDistance" class="font-editorial text-2xl sm:text-3xl font-bold text-forest">0.0</span>
+          <span class="text-xs text-muted">公里 (km)</span>
+        </div>
+      </div>
+
+      <div class="bg-cardBg rounded-2xl p-4 sm:p-5 border border-borderTone shadow-card flex flex-col justify-between">
+        <div class="flex items-center justify-between text-muted text-xs sm:text-sm font-medium">
+          <span>累計爬升高度</span>
+          <span class="w-8 h-8 rounded-xl bg-mossLight text-moss flex items-center justify-center text-base">📈</span>
+        </div>
+        <div class="mt-2 flex items-baseline gap-1.5">
+          <span id="statTotalGain" class="font-editorial text-2xl sm:text-3xl font-bold text-forest">0</span>
+          <span class="text-xs text-muted">公尺 (m)</span>
+        </div>
+      </div>
+
+      <div class="bg-cardBg rounded-2xl p-4 sm:p-5 border border-amber-300/80 shadow-card flex flex-col justify-between bg-gradient-to-br from-cardBg via-amberSoft/35 to-amberSoft/60">
+        <div class="flex items-center justify-between text-amber-900 text-xs sm:text-sm font-semibold">
+          <span>總海拔（點亮山峰合計）</span>
+          <span class="w-8 h-8 rounded-xl bg-amberSoft text-amberGlow flex items-center justify-center text-base">⛰️</span>
+        </div>
+        <div class="mt-2 flex items-baseline gap-1.5">
+          <span id="statTotalElevation" class="font-editorial text-2xl sm:text-3xl font-bold text-amberGlow">0</span>
+          <span class="text-xs text-amber-900/80">公尺 (m)</span>
+        </div>
+        <div id="statLitPeaksSub" class="text-[11px] text-timber font-medium mt-1">
+          已點亮 0 座山頭
+        </div>
+      </div>
+    </section>
+
+    <!-- ========================================================= -->
+    <!-- 分頁 1：台灣地圖點亮總覽（Overview）                        -->
+    <!-- ========================================================= -->
+    <section id="view-overview" class="space-y-5">
+      <div class="bg-cardBg rounded-3xl p-4 sm:p-6 border border-borderTone shadow-card space-y-4">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amberSoft text-amber-900 text-xs font-semibold mb-1.5 border border-amber-300/60">
+              <span>🌲</span>
+              <span>台灣山林軌跡點亮地圖</span>
+            </div>
+            <h2 class="font-editorial text-xl sm:text-2xl font-bold text-forest">
+              走過的每一座山頭與稜線，都在台灣地圖上發光
+            </h2>
+            <p class="text-xs sm:text-sm text-muted mt-0.5">
+              已點亮山頭皆標註山名與海拔；點擊發光山頭、山名標籤或軌跡線即可開啟該次登山紀念。
+            </p>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onclick="cycleMapLayerMode()"
+              class="px-3.5 py-2 rounded-xl bg-warmBg hover:bg-amberSoft/70 border border-borderTone text-forest text-xs sm:text-sm font-semibold transition flex items-center gap-1.5"
+              title="切換底圖樣式（地形圖磚 / OSM / 純台灣輪廓向量）"
+            >
+              <span>🗺️</span>
+              <span>切換底圖</span>
+            </button>
+            <button
+              type="button"
+              onclick="recenterTaiwanMap()"
+              class="px-3.5 py-2 rounded-xl bg-warmBg hover:bg-amberSoft/70 border border-borderTone text-forest text-xs sm:text-sm font-semibold transition flex items-center gap-1.5"
+              title="回到台灣全島視角"
+            >
+              <span>🇹🇼</span>
+              <span>回到台灣</span>
+            </button>
+            <button
+              type="button"
+              onclick="fitAllOverviewLayers()"
+              class="px-3.5 py-2 rounded-xl bg-mossLight hover:bg-emerald-100 text-forest text-xs sm:text-sm font-semibold transition flex items-center gap-1.5"
+            >
+              <span>🎯</span>
+              <span>聚焦全島軌跡</span>
+            </button>
+            <button
+              type="button"
+              onclick="switchTab('upload')"
+              class="px-3.5 py-2 rounded-xl bg-forest hover:bg-forestDark text-white text-xs sm:text-sm font-semibold transition flex items-center gap-1.5"
+            >
+              <span>➕</span>
+              <span>新增單筆紀錄</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="flex items-center justify-between text-xs text-muted bg-warmBg/80 px-3.5 py-2 rounded-xl border border-borderTone/70">
+          <span>目前底圖：<strong id="mapLayerModeLabel" class="text-forest">山林地形圖磚＋台灣輪廓層</strong></span>
+          <span>台灣中心座標：23.75°N, 120.96°E</span>
+        </div>
+
+        <!-- Leaflet 地圖本體 -->
+        <div class="relative rounded-2xl overflow-hidden border border-borderTone">
+          <div id="overviewMap" class="forest-tint-map"></div>
+
+          <!-- 圖例浮卡 -->
+          <div class="mt-3 sm:mt-0 sm:absolute sm:bottom-3 sm:left-3 z-[400] bg-white/95 backdrop-blur px-3.5 py-2.5 rounded-2xl border border-borderTone shadow-md flex flex-wrap items-center gap-4 text-xs">
+            <div class="flex items-center gap-2">
+              <span class="w-3.5 h-3.5 rounded-full bg-amberGlow inline-block shadow-[0_0_8px_rgba(217,130,24,0.9)] border-2 border-white"></span>
+              <span class="font-medium text-ink">已點亮山頭（附山名）</span>
+            </div>
+            <div class="flex items-center gap-2">
+              <span class="w-5 h-1.5 rounded-full bg-amberGlow inline-block shadow-[0_0_6px_rgba(217,130,24,0.75)]"></span>
+              <span class="font-medium text-ink">發光 GPX 軌跡</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- 已點亮山頭清單膠囊 -->
+        <div class="pt-1">
+          <div class="flex items-center justify-between mb-2.5">
+            <h3 class="text-sm font-bold text-forest flex items-center gap-1.5">
+              <span>🏔️</span>
+              <span>已點亮山頭名單</span>
+            </h3>
+            <span id="litPeaksSubtitle" class="text-xs text-muted">點擊山頭可定位地圖</span>
+          </div>
+          <div id="litPeaksChips" class="flex flex-wrap gap-2"></div>
+        </div>
+      </div>
+
+      <!-- 總覽頁下方的精選登山紀念卡片預覽 -->
+      <div class="space-y-3">
+        <div class="flex items-center justify-between">
+          <h3 class="font-editorial text-lg sm:text-xl font-bold text-forest">
+            最近點亮的登山足跡
+          </h3>
+          <button
+            type="button"
+            onclick="switchTab('journal')"
+            class="text-xs sm:text-sm font-semibold text-moss hover:text-forest flex items-center gap-1"
+          >
+            <span>查看全部紀念冊</span>
+            <span>→</span>
+          </button>
+        </div>
+        <div id="overviewRecentCards" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"></div>
+      </div>
+    </section>
+
+    <!-- ========================================================= -->
+    <!-- 分頁 2：新增 / 匯入 GPX 表單（Upload & Import）              -->
+    <!-- ========================================================= -->
+    <section id="view-upload" class="hidden space-y-5">
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <!-- 左側：GPX 檔案上傳與紀念資訊表單 -->
+        <div class="lg:col-span-7 bg-cardBg rounded-3xl p-5 sm:p-7 border border-borderTone shadow-card space-y-5">
+          <div>
+            <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-mossLight text-forest text-xs font-semibold mb-1.5">
+              <span>🛰️</span>
+              <span>GPX 軌跡解析與紀念建檔</span>
+            </span>
+            <h2 class="font-editorial text-xl sm:text-2xl font-bold text-forest">
+              記錄一趟新的高山旅程
+            </h2>
+            <p class="text-xs sm:text-sm text-muted mt-0.5">
+              上傳單一或多個 <code class="px-1.5 py-0.5 rounded bg-warmBg text-forest font-mono">.gpx</code> 檔案，自動計算里程與爬升高度，並點亮對應山頭。
+            </p>
+          </div>
+
+          <!-- 拖曳 / 點選上傳 GPX 區 -->
+          <div
+            id="gpxDropZone"
+            onclick="document.getElementById('singleGpxInput').click()"
+            class="border-2 border-dashed border-moss/40 hover:border-amberGlow bg-warmBg/70 hover:bg-amberSoft/30 rounded-2xl p-6 text-center cursor-pointer transition-all group"
+          >
+            <input
+              type="file"
+              id="singleGpxInput"
+              accept=".gpx,application/gpx+xml,text/xml"
+              multiple
+              class="hidden"
+              onchange="handleFormGpxFiles(event)"
+            />
+            <div class="w-12 h-12 rounded-2xl bg-white shadow-sm border border-borderTone mx-auto flex items-center justify-center text-2xl group-hover:scale-105 transition-transform">
+              📂
+            </div>
+            <p class="mt-3 text-sm font-semibold text-forest">
+              點擊選擇或拖曳 <span class="text-amberGlow">.gpx</span> 軌跡檔到此處
+            </p>
+            <p class="text-xs text-muted mt-1">
+              支援單檔搭配詳細筆記建檔，或一次選取多個先前 GPX 檔快速批次匯入
+            </p>
+            <div id="parsedGpxSummary" class="hidden mt-3 inline-flex flex-wrap items-center justify-center gap-2 px-3 py-1.5 rounded-xl bg-mossLight text-forest text-xs font-semibold"></div>
+          </div>
+
+          <!-- 登山紀念表單 -->
+          <form id="hikeLogForm" onsubmit="handleSaveHikeLog(event)" class="space-y-4">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label for="mountainNameInput" class="block text-xs sm:text-sm font-semibold text-forest mb-1.5">
+                  山岳名稱 <span class="text-amberGlow">*</span>
+                </label>
+                <input
+                  type="text"
+                  id="mountainNameInput"
+                  list="taiwanPeaksDatalist"
+                  required
+                  placeholder="例如：玉山主峰、合歡北峰、嘉明湖"
+                  class="w-full px-3.5 py-2.5 rounded-xl border border-borderTone bg-warmBg/50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-moss text-sm"
+                />
+                <datalist id="taiwanPeaksDatalist"></datalist>
+              </div>
+
+              <div>
+                <label for="hikeDateInput" class="block text-xs sm:text-sm font-semibold text-forest mb-1.5">
+                  登山日期 <span class="text-amberGlow">*</span>
+                </label>
+                <input
+                  type="date"
+                  id="hikeDateInput"
+                  required
+                  class="w-full px-3.5 py-2.5 rounded-xl border border-borderTone bg-warmBg/50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-moss text-sm"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label for="companionsInput" class="block text-xs sm:text-sm font-semibold text-forest mb-1.5">
+                同行夥伴
+              </label>
+              <input
+                type="text"
+                id="companionsInput"
+                placeholder="例如：阿哲、小涵、山林社團夥伴"
+                class="w-full px-3.5 py-2.5 rounded-xl border border-borderTone bg-warmBg/50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-moss text-sm"
+              />
+            </div>
+
+            <!-- 1~3 張照片上傳與預覽 -->
+            <div>
+              <div class="flex items-center justify-between mb-1.5">
+                <label class="text-xs sm:text-sm font-semibold text-forest">
+                  登山紀念照片（1～3 張）
+                </label>
+                <span id="photoCounterText" class="text-xs text-muted">已選 0 / 3 張</span>
+              </div>
+
+              <div class="flex items-center gap-3">
+                <input
+                  type="file"
+                  id="photoFilesInput"
+                  accept="image/*"
+                  multiple
+                  class="hidden"
+                  onchange="handlePhotoSelection(event)"
+                />
+                <button
+                  type="button"
+                  onclick="document.getElementById('photoFilesInput').click()"
+                  class="px-4 py-2.5 rounded-xl border border-borderTone bg-warmBg hover:bg-mossLight text-forest text-xs sm:text-sm font-semibold transition flex items-center gap-2"
+                >
+                  <span>📷</span>
+                  <span>選擇照片（最多 3 張）</span>
+                </button>
+                <button
+                  type="button"
+                  onclick="clearSelectedPhotos()"
+                  class="px-3 py-2.5 rounded-xl text-xs text-muted hover:text-red-700 hover:bg-red-50 transition"
+                >
+                  清除照片
+                </button>
+              </div>
+
+              <!-- 照片縮圖預覽區 -->
+              <div id="photoPreviewGrid" class="mt-3 grid grid-cols-3 gap-3 hidden"></div>
+            </div>
+
+            <!-- 心得筆記 -->
+            <div>
+              <label for="notesInput" class="block text-xs sm:text-sm font-semibold text-forest mb-1.5">
+                心得筆記
+              </label>
+              <textarea
+                id="notesInput"
+                rows="3"
+                placeholder="記錄清晨起登的溫度、稜線上的雲海、山屋晚餐或攻頂那一刻的心情..."
+                class="w-full px-3.5 py-2.5 rounded-xl border border-borderTone bg-warmBg/50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-moss text-sm"
+              ></textarea>
+            </div>
+
+            <!-- 儲存按鈕 -->
+            <div class="pt-2 flex flex-col sm:flex-row items-stretch sm:items-center justify-end gap-3">
+              <button
+                type="button"
+                onclick="resetUploadDraft()"
+                class="px-4 py-2.5 rounded-xl border border-borderTone text-muted hover:text-forest hover:bg-warmBg text-sm font-medium transition"
+              >
+                清空表單
+              </button>
+              <button
+                type="submit"
+                class="px-6 py-3 rounded-xl bg-forest hover:bg-forestDark active:scale-[0.99] text-white text-sm font-semibold shadow-md transition flex items-center justify-center gap-2"
+              >
+                <span>🏔️</span>
+                <span>儲存紀錄並點亮山頭</span>
+              </button>
+            </div>
+          </form>
+        </div>
+
+        <!-- 右側：即時軌跡預覽地圖與自動計算數據 -->
+        <div class="lg:col-span-5 bg-cardBg rounded-3xl p-5 sm:p-6 border border-borderTone shadow-card flex flex-col justify-between space-y-4">
+          <div class="space-y-3">
+            <div class="flex items-center justify-between">
+              <h3 class="font-editorial text-lg font-bold text-forest">
+                軌跡即時預覽
+              </h3>
+              <span id="previewElevationBadge" class="text-xs px-2.5 py-1 rounded-full bg-mossLight text-forest font-medium">
+                等待 GPX 軌跡
+              </span>
+            </div>
+
+            <div id="previewMap" class="border border-borderTone"></div>
+
+            <!-- 自動計算數據卡片 -->
+            <div class="grid grid-cols-3 gap-2.5 pt-1">
+              <div class="p-3 rounded-2xl bg-warmBg border border-borderTone text-center">
+                <div class="text-[11px] text-muted">總距離</div>
+                <div id="draftDistance" class="font-editorial text-lg font-bold text-forest mt-0.5">0.0 km</div>
+              </div>
+              <div class="p-3 rounded-2xl bg-warmBg border border-borderTone text-center">
+                <div class="text-[11px] text-muted">累計爬升</div>
+                <div id="draftElevation" class="font-editorial text-lg font-bold text-moss mt-0.5">0 m</div>
+              </div>
+              <div class="p-3 rounded-2xl bg-amberSoft/70 border border-amber-200 text-center">
+                <div class="text-[11px] text-amber-900">比對山頭</div>
+                <div id="draftMatchedPeak" class="text-xs font-bold text-amberGlow mt-1.5 truncate">自動偵測中</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="p-3.5 rounded-2xl bg-mossLight/70 border border-moss/15 text-xs text-forest leading-relaxed">
+            💡 <strong>小提示：</strong>即使你的 GPX 檔沒有內建海拔（<code>&lt;ele&gt;</code>）標籤，系統也會依據台灣山岳地形與軌跡起訖點提供合理海拔參考，並在儲存後立即於「台灣地圖點亮」發光。
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ========================================================= -->
+    <!-- 分頁 3：登山紀念冊（Journal History）                        -->
+    <!-- ========================================================= -->
+    <section id="view-journal" class="hidden space-y-5">
+      <div class="bg-cardBg rounded-3xl p-5 sm:p-6 border border-borderTone shadow-card flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-mossLight text-forest text-xs font-semibold mb-1.5">
+            <span>📖</span>
+            <span>高山足跡典藏</span>
+          </span>
+          <h2 class="font-editorial text-xl sm:text-2xl font-bold text-forest">
+            登山紀念冊
+          </h2>
+          <p class="text-xs sm:text-sm text-muted mt-0.5">
+            回顧每一次登頂、同行夥伴與照片瞬間，也可點選任一紀錄於地圖查看軌跡。
+          </p>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+          <input
+            type="text"
+            id="journalSearchInput"
+            oninput="renderJournalCards()"
+            placeholder="搜尋山岳、夥伴或筆記..."
+            class="px-3.5 py-2 rounded-xl border border-borderTone bg-warmBg text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-moss"
+          />
+          <button
+            type="button"
+            onclick="clearAllRecords()"
+            class="px-3.5 py-2 rounded-xl border border-red-200 hover:bg-red-50 text-xs sm:text-sm font-medium text-red-700 transition"
+            title="清空所有紀錄並回到 0 次、0 m 空白狀態"
+          >
+            清空全部紀錄
+          </button>
+        </div>
+      </div>
+
+      <div id="journalCardsContainer" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5"></div>
+    </section>
+  </main>
+
+  <!-- 手機版底部固定導覽列 -->
+  <nav class="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-borderTone px-2 py-1.5 shadow-float">
+    <div class="grid grid-cols-3 gap-1 max-w-md mx-auto">
+      <button
+        id="nav-mobile-overview"
+        type="button"
+        onclick="switchTab('overview')"
+        class="flex flex-col items-center justify-center py-1.5 rounded-xl text-xs font-semibold bg-amberSoft text-amber-900 transition"
+      >
+        <span class="text-base leading-none">🗺️</span>
+        <span class="mt-1">地圖點亮</span>
+      </button>
+      <button
+        id="nav-mobile-upload"
+        type="button"
+        onclick="switchTab('upload')"
+        class="flex flex-col items-center justify-center py-1.5 rounded-xl text-xs font-medium text-muted hover:text-forest transition"
+      >
+        <span class="text-base leading-none">➕</span>
+        <span class="mt-1">新增GPX</span>
+      </button>
+      <button
+        id="nav-mobile-journal"
+        type="button"
+        onclick="switchTab('journal')"
+        class="flex flex-col items-center justify-center py-1.5 rounded-xl text-xs font-medium text-muted hover:text-forest transition relative"
+      >
+        <span class="text-base leading-none">📖</span>
+        <span class="mt-1">紀念冊 <span id="badge-count-mobile">(0)</span></span>
+      </button>
+    </div>
+  </nav>
+
+  <!-- 登山紀錄詳情與照片檢視 Modal -->
+  <div
+    id="detailModal"
+    class="fixed inset-0 z-50 hidden items-center justify-center bg-forestDark/65 backdrop-blur-sm p-4"
+    onclick="if(event.target === this) closeDetailModal()"
+  >
+    <div class="bg-cardBg rounded-3xl max-w-2xl w-full max-h-[88vh] overflow-y-auto border border-borderTone shadow-float p-5 sm:p-7 space-y-5">
+      <div class="flex items-start justify-between gap-4">
+        <div>
+          <div class="flex flex-wrap items-center gap-2 mb-1">
+            <span id="modalPeakBadge" class="px-2.5 py-0.5 rounded-full bg-amberSoft text-amber-900 text-xs font-bold">
+              ✨ 已點亮山頭
+            </span>
+            <span id="modalDateText" class="text-xs text-muted"></span>
+          </div>
+          <h3 id="modalTitle" class="font-editorial text-2xl font-bold text-forest"></h3>
+        </div>
+        <button
+          type="button"
+          onclick="closeDetailModal()"
+          class="w-9 h-9 rounded-full bg-warmBg hover:bg-borderTone flex items-center justify-center text-ink font-bold transition"
+          aria-label="關閉視窗"
+        >
+          ✕
+        </button>
+      </div>
+
+      <!-- 數據列 -->
+      <div class="grid grid-cols-3 gap-3">
+        <div class="p-3 rounded-2xl bg-warmBg border border-borderTone">
+          <div class="text-xs text-muted">路線距離</div>
+          <div id="modalDistance" class="font-editorial text-lg font-bold text-forest mt-0.5"></div>
+        </div>
+        <div class="p-3 rounded-2xl bg-warmBg border border-borderTone">
+          <div class="text-xs text-muted">累計爬升</div>
+          <div id="modalElevation" class="font-editorial text-lg font-bold text-moss mt-0.5"></div>
+        </div>
+        <div class="p-3 rounded-2xl bg-warmBg border border-borderTone">
+          <div class="text-xs text-muted">同行夥伴</div>
+          <div id="modalCompanions" class="text-sm font-semibold text-ink mt-1 truncate"></div>
+        </div>
+      </div>
+
+      <!-- 照片畫廊 -->
+      <div id="modalPhotosSection" class="space-y-2 hidden">
+        <div class="text-xs font-semibold text-muted">登山紀念照片</div>
+        <div id="modalPhotosGrid" class="grid grid-cols-1 sm:grid-cols-3 gap-3"></div>
+      </div>
+
+      <!-- 心得筆記 -->
+      <div class="space-y-1.5">
+        <div class="text-xs font-semibold text-muted">登山心得筆記</div>
+        <p id="modalNotes" class="text-sm text-ink leading-relaxed bg-warmBg/70 p-4 rounded-2xl border border-borderTone whitespace-pre-line"></p>
+      </div>
+
+      <div class="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-borderTone">
+        <button
+          type="button"
+          id="modalDeleteBtn"
+          class="px-3.5 py-2 rounded-xl text-xs font-semibold text-red-700 hover:bg-red-50 transition"
+        >
+          刪除這筆紀錄
+        </button>
+        <div class="flex items-center gap-2">
+          <button
+            type="button"
+            id="modalFocusMapBtn"
+            class="px-4 py-2 rounded-xl bg-amberGlow hover:bg-amber-600 text-white text-xs sm:text-sm font-semibold transition flex items-center gap-1.5"
+          >
+            <span>🗺️</span>
+            <span>在地圖上查看軌跡</span>
+          </button>
+          <button
+            type="button"
+            onclick="closeDetailModal()"
+            class="px-4 py-2 rounded-xl bg-forest text-white text-xs sm:text-sm font-semibold transition"
+          >
+            完成
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    /**
+     * =====================================================================
+     * Annie's Mountain Climb｜台灣爬山紀念 App 核心狀態與邏輯
+     * =====================================================================
+     */
+
+    const STORAGE_KEY = 'annies_mountain_climb_records_v1';
+    const TITLE_STORAGE_KEY = 'annies_mountain_climb_custom_title_v1';
+    const DEFAULT_BRAND_TITLE = "Annie's Mountain Climb";
+
+    // 台灣百岳 / 名山座標與海拔參考庫
+    const TAIWAN_REFERENCE_PEAKS = [
+      { name: '玉山主峰', lat: 23.4700, lng: 120.9573, ele: 3952 },
+      { name: '玉山前峰', lat: 23.4875, lng: 120.9356, ele: 3239 },
+      { name: '雪山主峰', lat: 24.3833, lng: 121.2314, ele: 3886 },
+      { name: '雪山東峰', lat: 24.3958, lng: 121.2672, ele: 3201 },
+      { name: '合歡北峰', lat: 24.1819, lng: 121.2836, ele: 3422 },
+      { name: '合歡東峰', lat: 24.1369, lng: 121.2856, ele: 3421 },
+      { name: '石門山', lat: 24.1422, lng: 121.2756, ele: 3237 },
+      { name: '嘉明湖', lat: 23.2939, lng: 121.0222, ele: 3310 },
+      { name: '向陽山', lat: 23.2850, lng: 121.0053, ele: 3603 },
+      { name: '南湖大山', lat: 24.3619, lng: 121.4419, ele: 3742 },
+      { name: '奇萊南峰', lat: 24.0639, lng: 121.2814, ele: 3358 },
+      { name: '南華山', lat: 24.0519, lng: 121.2892, ele: 3184 },
+      { name: '北大武山', lat: 22.6347, lng: 120.7636, ele: 3092 },
+      { name: '郡大山', lat: 23.4958, lng: 120.8508, ele: 3265 },
+      { name: '加羅湖', lat: 24.4622, lng: 121.4436, ele: 2240 }
+    ];
+
+    // 預設 5 筆台灣經典山岳紀錄（載入即點亮山頭與軌跡）
+    const DEFAULT_SAMPLE_RECORDS = [
+      {
+        id: 'sample-yushan-main',
+        mountainName: '玉山主峰',
+        matchedPeakName: '玉山主峰',
+        peakElevation: 3952,
+        date: '2026-10-18',
+        companions: '阿哲、小涵',
+        notes: '清晨從排雲山莊出發，走過碎石坡與鐵鍊路段，太陽升起時整片雲海在腳下翻湧，玉山主峰的晨光令人難忘。',
+        distanceKm: 10.9,
+        elevationGainM: 1280,
+        photos: [
+          'https://placehold.co/800x520/1E3A2A/FDE68A?text=Yushan+Main+Peak+%C2%B7+3952m'
+        ],
+        peakCoord: { lat: 23.4700, lng: 120.9573, ele: 3952 },
+        points: [
+          { lat: 23.4743, lng: 120.9338, ele: 2610 },
+          { lat: 23.4735, lng: 120.9412, ele: 3020 },
+          { lat: 23.4721, lng: 120.9486, ele: 3402 },
+          { lat: 23.4712, lng: 120.9535, ele: 3720 },
+          { lat: 23.4700, lng: 120.9573, ele: 3952 }
+        ]
+      },
+      {
+        id: 'sample-xueshan-main',
+        mountainName: '雪山主峰',
+        matchedPeakName: '雪山主峰',
+        peakElevation: 3886,
+        date: '2026-11-22',
+        companions: '怡君、凱文',
+        notes: '穿越黑森林的冷杉與松針氣息，走上圈谷碎石坡望見聖稜線壯麗展開，雪山主峰的視野遼闊無比。',
+        distanceKm: 21.8,
+        elevationGainM: 1680,
+    // 台灣百岳 / 名山座標與海拔參考庫（僅供比對、選取與推估，初始不建立任何紀錄）
+    const TAIWAN_REFERENCE_PEAKS = [
+      { name: '玉山主峰', lat: 23.4700, lng: 120.9573, ele: 3952 },
+      { name: '玉山前峰', lat: 23.4875, lng: 120.9356, ele: 3239 },
+      { name: '玉山西峰', lat: 23.4694, lng: 120.9219, ele: 3518 },
+      { name: '雪山主峰', lat: 24.3833, lng: 121.2314, ele: 3886 },
+      { name: '雪山東峰', lat: 24.3958, lng: 121.2672, ele: 3201 },
+      { name: '大霸尖山', lat: 24.4556, lng: 121.2636, ele: 3492 },
+      { name: '合歡北峰', lat: 24.1819, lng: 121.2836, ele: 3422 },
+      { name: '合歡東峰', lat: 24.1369, lng: 121.2856, ele: 3421 },
+      { name: '合歡主峰', lat: 24.1419, lng: 121.2725, ele: 3417 },
+      { name: '石門山', lat: 24.1422, lng: 121.2756, ele: 3237 },
+      { name: '嘉明湖', lat: 23.2939, lng: 121.0222, ele: 3310 },
+      { name: '向陽山', lat: 23.2850, lng: 121.0053, ele: 3603 },
+      { name: '南湖大山', lat: 24.3619, lng: 121.4419, ele: 3742 },
+      { name: '奇萊南峰', lat: 24.0639, lng: 121.2814, ele: 3358 },
+      { name: '南華山', lat: 24.0519, lng: 121.2892, ele: 3184 },
+      { name: '北大武山', lat: 22.6347, lng: 120.7636, ele: 3092 },
+      { name: '郡大山', lat: 23.4958, lng: 120.8508, ele: 3265 },
+      { name: '加羅湖', lat: 24.4622, lng: 121.4436, ele: 2240 }
+    ];
+
+    // 台灣本島輪廓多邊形座標 [lat, lng]（確保離線或外部圖磚延遲時仍能清楚看見台灣）
+    const TAIWAN_ISLAND_POLYGON = [
+      [25.298, 121.635],
+      [25.130, 121.995],
+      [24.920, 121.895],
+      [24.610, 121.855],
+      [24.360, 121.785],
+      [24.150, 121.660],
+      [23.975, 121.615],
+      [23.540, 121.505],
+      [23.120, 121.395],
+      [22.755, 121.155],
+      [22.365, 120.895],
+      [22.060, 120.855],
+      [21.900, 120.845],
+      [21.945, 120.740],
+      [22.085, 120.715],
+      [22.465, 120.440],
+      [22.620, 120.265],
+      [22.995, 120.145],
+      [23.360, 120.130],
+      [23.720, 120.175],
+      [24.060, 120.380],
+      [24.250, 120.495],
+      [24.620, 120.740],
+      [24.835, 120.915],
+      [25.060, 121.135],
+      [25.185, 121.425],
+      [25.298, 121.635]
+    ];
+
+    // 中央山脈與雪山山脈簡化稜線參考線（[lat, lng]）
+    const TAIWAN_CENTRAL_RIDGE = [
+      [24.455, 121.340],
+      [24.362, 121.442],
+      [24.182, 121.284],
+      [24.064, 121.281],
+      [23.680, 121.120],
+      [23.470, 120.957],
+      [23.285, 121.005],
+      [22.920, 120.910],
+      [22.635, 120.764]
+    ];
+
+    // 應用程式狀態（初始完全空白，無預設紀錄）
+    let hikeRecords = [];
+    let draftGpxData = null;
+    let draftPhotos = [];
+    let mapLayerMode = 'voyager'; // 'voyager' | 'osm' | 'vector'
+
+    // Leaflet 地圖實例與圖層群組
+    let overviewMap = null;
+    let overviewBaseGroup = null;
+    let overviewVectorGroup = null;
+    let overviewRouteGroup = null;
+    let overviewPeakGroup = null;
+    let recordLayerMap = new Map();
+
+    let previewMap = null;
+    let previewBaseGroup = null;
+    let previewVectorGroup = null;
+    let previewRouteGroup = null;
+
+    /**
+     * 初始化應用程式
+     */
+    window.addEventListener('DOMContentLoaded', () => {
+      try {
+        loadBrandTitleFromStorage();
+        populatePeakDatalist();
+        loadRecordsFromStorage();
+        initOverviewMap();
+        initPreviewMap();
+        setDefaultDateInput();
+        renderAll();
+      } catch (err) {
+        console.error('初始化失敗:', err);
+        showToast('地圖或資料初始化發生狀況，請重新整理頁面。', 'error');
+      }
+    });
+
+    /**
+     * 載入並套用自訂主標題（預設為 "Annie's Mountain Climb"）
+     */
+    function loadBrandTitleFromStorage() {
+      let title = DEFAULT_BRAND_TITLE;
+      try {
+        const saved = localStorage.getItem(TITLE_STORAGE_KEY);
+        if (saved && saved.trim()) {
+          title = saved.trim();
+        }
+      } catch (e) {
+        console.warn('讀取主標題設定失敗:', e);
+      }
+      applyBrandTitle(title);
+    }
+
+    function applyBrandTitle(title) {
+      const cleanTitle = (title || '').trim() || DEFAULT_BRAND_TITLE;
+      const h1 = document.getElementById('customAppTitle');
+      if (h1) {
+        h1.textContent = cleanTitle;
+      }
+      document.title = `${cleanTitle}｜台灣爬山紀念 App`;
+    }
+
+    function startEditingBrandTitle() {
+      const displayRow = document.getElementById('brandTitleDisplayRow');
+      const editRow = document.getElementById('brandTitleEditRow');
+      const input = document.getElementById('brandTitleInput');
+      const h1 = document.getElementById('customAppTitle');
+      if (!displayRow || !editRow || !input || !h1) return;
+
+      input.value = h1.textContent.trim();
+      displayRow.classList.add('hidden');
+      editRow.classList.remove('hidden');
+      editRow.classList.add('flex');
+      input.focus();
+      input.select();
+    }
+
+    function cancelEditingBrandTitle() {
+      const displayRow = document.getElementById('brandTitleDisplayRow');
+      const editRow = document.getElementById('brandTitleEditRow');
+      if (!displayRow || !editRow) return;
+      editRow.classList.add('hidden');
+      editRow.classList.remove('flex');
+      displayRow.classList.remove('hidden');
+    }
+
+    function saveBrandTitle() {
+      const input = document.getElementById('brandTitleInput');
+      if (!input) return;
+      const nextTitle = input.value.trim() || DEFAULT_BRAND_TITLE;
+      applyBrandTitle(nextTitle);
+      try {
+        localStorage.setItem(TITLE_STORAGE_KEY, nextTitle);
+      } catch (e) {
+        console.warn('儲存主標題失敗:', e);
+      }
+      cancelEditingBrandTitle();
+      showToast(`主標題已更新為「${nextTitle}」`, 'success');
+    }
+
+    function handleTitleInputKeydown(event) {
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        saveBrandTitle();
+      } else if (event.key === 'Escape') {
+        event.preventDefault();
+        cancelEditingBrandTitle();
+      }
+    }
+
+    /**
+     * 填入台灣常見山岳選單提示
+     */
+    function populatePeakDatalist() {
+      const datalist = document.getElementById('taiwanPeaksDatalist');
+      if (!datalist) return;
+      datalist.innerHTML = TAIWAN_REFERENCE_PEAKS
+        .map(p => `<option value="${escapeHtml(p.name)}">${escapeHtml(p.name)}（${p.ele}m）</option>`)
+        .join('');
+    }
+
+    /**
+     * 設定登山日期預設值為今天
+     */
+    function setDefaultDateInput() {
+      const dateInput = document.getElementById('hikeDateInput');
+      if (dateInput && !dateInput.value) {
+        dateInput.value = new Date().toISOString().slice(0, 10);
+      }
+    }
+
+    /**
+     * 從 localStorage 載入登山紀錄；若無任何紀錄則保持完全空白（0 次、0 m）
+     */
+    function loadRecordsFromStorage() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed)) {
+            hikeRecords = parsed;
+            return;
+          }
+        }
+      } catch (e) {
+        console.warn('讀取 localStorage 失敗，維持空白狀態:', e);
+      }
+      hikeRecords = [];
+    }
+
+    /**
+     * 儲存紀錄至 localStorage
+     */
+    function saveRecordsToStorage() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(hikeRecords));
+      } catch (e) {
+        console.warn('localStorage 空間不足，嘗試精簡照片快取:', e);
+        try {
+          const slim = hikeRecords.map(r => ({ ...r, photos: [] }));
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(slim));
+          showToast('照片檔案較大，已保留紀錄與軌跡（重新整理前照片仍可於本頁檢視）。', 'warning');
+        } catch (err2) {
+          console.error('無法寫入 localStorage:', err2);
+        }
+      }
+    }
+
+    /**
+     * 清空所有登山紀錄（回到初始 0 紀錄空白狀態）
+     */
+    function clearAllRecords() {
+      hikeRecords = [];
+      try {
+        localStorage.removeItem(STORAGE_KEY);
+      } catch (e) {
+        console.warn('清除 localStorage 失敗:', e);
+      }
+      if (overviewMap) {
+        overviewMap._hasInitialFit = false;
+      }
+      renderAll();
+      recenterTaiwanMap();
+      showToast('已清空所有登山紀錄，回到初始空白狀態（0 次爬山、0 m 總海拔）。', 'info');
+    }
+
+    /**
+     * 建立台灣本島輪廓、縣市方位標註與中央山脈輔助向量層
+     */
+    function buildTaiwanVectorOverlay(targetGroup) {
+      if (!targetGroup || typeof L === 'undefined') return;
+      targetGroup.clearLayers();
+
+      L.polygon(TAIWAN_ISLAND_POLYGON, {
+        color: '#2D4A3E',
+        weight: 2.2,
+        opacity: 0.85,
+        fillColor: '#DCE8DC',
+        fillOpacity: 0.42
+      }).addTo(targetGroup);
+
+      L.polyline(TAIWAN_CENTRAL_RIDGE, {
+        color: '#3F6251',
+        weight: 1.6,
+        opacity: 0.5,
+        dashArray: '5, 5'
+      }).addTo(targetGroup);
+
+      const guideLabels = [
+        { name: '北部山區', lat: 24.85, lng: 121.35 },
+        { name: '中部高山', lat: 23.85, lng: 120.88 },
+        { name: '南部山區', lat: 22.85, lng: 120.72 },
+        { name: '東部海岸', lat: 23.60, lng: 121.58 }
+      ];
+
+      guideLabels.forEach(item => {
+        L.marker([item.lat, item.lng], {
+          interactive: false,
+          icon: L.divIcon({
+            className: 'taiwan-guide-label-icon',
+            html: `<div class="px-2 py-0.5 rounded-full bg-white/80 text-forest/80 border border-forest/20 text-[10px] font-semibold whitespace-nowrap shadow-2xs">${item.name}</div>`,
+            iconSize: [64, 18],
+            iconAnchor: [32, 9]
+          })
+        }).addTo(targetGroup);
+      });
+    }
+
+    /**
+     * 套用指定底圖模式（'voyager' | 'osm' | 'vector'）
+     */
+    function applyBaseTileMode(mapInstance, baseGroup, vectorGroup, mode) {
+      if (!mapInstance || !baseGroup || !vectorGroup) return;
+      baseGroup.clearLayers();
+
+      const labelEl = document.getElementById('mapLayerModeLabel');
+      const modeNames = {
+        voyager: '山林地形圖磚＋台灣輪廓層',
+        osm: 'OpenStreetMap 圖磚＋台灣輪廓層',
+        vector: '台灣輪廓向量底圖（純向量模式）'
+      };
+      if (labelEl) {
+        labelEl.textContent = modeNames[mode] || modeNames.voyager;
+      }
+
+      // 始終保留台灣本島輪廓與山脈向量覆蓋層，確保台灣地圖穩定可見
+      buildTaiwanVectorOverlay(vectorGroup);
+
+      if (mode === 'vector') {
+        return;
+      }
+
+      const tileUrl =
+        mode === 'osm'
+          ? 'https://tile.openstreetmap.org/{z}/{x}/{y}.png'
+          : 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png';
+
+      const tileLayer = L.tileLayer(tileUrl, {
+        attribution: '&copy; OpenStreetMap contributors',
+        subdomains: mode === 'osm' ? undefined : 'abcd',
+        maxZoom: 19
+      });
+
+      tileLayer.on('tileerror', () => {
+        if (vectorGroup && !mapInstance.hasLayer(vectorGroup)) {
+          vectorGroup.addTo(mapInstance);
+        }
+      });
+
+      tileLayer.addTo(baseGroup);
+    }
+
+    /**
+     * 切換地圖底圖模式
+     */
+    function cycleMapLayerMode() {
+      const order = ['voyager', 'osm', 'vector'];
+      const nextIdx = (order.indexOf(mapLayerMode) + 1) % order.length;
+      mapLayerMode = order[nextIdx];
+
+      applyBaseTileMode(overviewMap, overviewBaseGroup, overviewVectorGroup, mapLayerMode);
+      applyBaseTileMode(previewMap, previewBaseGroup, previewVectorGroup, mapLayerMode);
+
+      const labelEl = document.getElementById('mapLayerModeLabel');
+      showToast(`已切換地圖底圖：${labelEl ? labelEl.textContent : mapLayerMode}`, 'info');
+    }
+
+    /**
+     * 重新定位台灣（中心點 [23.75, 120.96]，縮放層級 7）
+     */
+    function recenterTaiwanMap() {
+      if (!overviewMap) return;
+      overviewMap.invalidateSize();
+      overviewMap.setView([23.75, 120.96], 7, { animate: true });
+    }
+
+    /**
+     * 分頁切換（支援桌機與手機）
+     */
+    function switchTab(tabName) {
+      const views = {
+        overview: document.getElementById('view-overview'),
+        upload: document.getElementById('view-upload'),
+        journal: document.getElementById('view-journal')
+      };
+
+      Object.entries(views).forEach(([key, el]) => {
+        if (!el) return;
+        if (key === tabName) {
+          el.classList.remove('hidden');
+        } else {
+          el.classList.add('hidden');
+        }
+      });
+
+      ['overview', 'upload', 'journal'].forEach(key => {
+        const btn = document.getElementById(`nav-desktop-${key}`);
+        if (!btn) return;
+        if (key === tabName) {
+          btn.className = 'px-4 py-2 rounded-xl text-sm font-medium transition-all flex items-center gap-2 bg-amberGlow text-white shadow';
+        } else {
+          btn.className = 'px-4 py-2 rounded-xl text-sm font-medium transition-all flex items-center gap-2 text-emerald-100/85 hover:text-white hover:bg-white/10';
+        }
+      });
+
+      ['overview', 'upload', 'journal'].forEach(key => {
+        const btn = document.getElementById(`nav-mobile-${key}`);
+        if (!btn) return;
+        if (key === tabName) {
+          btn.className = 'flex flex-col items-center justify-center py-1.5 rounded-xl text-xs font-semibold bg-amberSoft text-amber-900 transition';
+        } else {
+          btn.className = 'flex flex-col items-center justify-center py-1.5 rounded-xl text-xs font-medium text-muted hover:text-forest transition';
+        }
+      });
+
+      setTimeout(() => {
+        if (tabName === 'overview' && overviewMap) {
+          overviewMap.invalidateSize();
+        } else if (tabName === 'upload' && previewMap) {
+          previewMap.invalidateSize();
+          if (draftGpxData && draftGpxData.points.length > 0) {
+            drawPreviewTrack(draftGpxData.points);
+          }
+        }
+      }, 120);
+
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    /**
+     * 初始化「台灣地圖點亮」總覽地圖
+     */
+    function initOverviewMap() {
+      if (typeof L === 'undefined') return;
+
+      overviewMap = L.map('overviewMap', {
+        center: [23.75, 120.96],
+        zoom: 7,
+        minZoom: 5,
+        maxZoom: 16,
+        zoomControl: true
+      });
+
+      overviewBaseGroup = L.layerGroup().addTo(overviewMap);
+      overviewVectorGroup = L.layerGroup().addTo(overviewMap);
+      overviewRouteGroup = L.layerGroup().addTo(overviewMap);
+      overviewPeakGroup = L.layerGroup().addTo(overviewMap);
+
+      applyBaseTileMode(overviewMap, overviewBaseGroup, overviewVectorGroup, mapLayerMode);
+    }
+
+    /**
+     * 初始化「新增 GPX」右側即時預覽地圖
+     */
+    function initPreviewMap() {
+      if (typeof L === 'undefined') return;
+
+      previewMap = L.map('previewMap', {
+        center: [23.75, 120.96],
+        zoom: 7,
+        zoomControl: true
+      });
+
+      previewBaseGroup = L.layerGroup().addTo(previewMap);
+      previewVectorGroup = L.layerGroup().addTo(previewMap);
+      previewRouteGroup = L.layerGroup().addTo(previewMap);
+
+      applyBaseTileMode(previewMap, previewBaseGroup, previewVectorGroup, mapLayerMode);
+    }
+
+    /**
+     * 渲染全部畫面
+     */
+    function renderAll() {
+      renderStats();
+      renderOverviewMapLayers();
+      renderLitPeaksChips();
+      renderRecentCards();
+      renderJournalCards();
+    }
+
+    /**
+     * 更新頂部統計指標（含累計爬山次數、總里程、累計爬升與點亮山峰總海拔）
+     */
+    function renderStats() {
+      const count = hikeRecords.length;
+      const totalDist = hikeRecords.reduce((sum, r) => sum + (Number(r.distanceKm) || 0), 0);
+      const totalGain = hikeRecords.reduce((sum, r) => sum + (Number(r.elevationGainM) || 0), 0);
+      const uniquePeaks = getUniqueLitPeaks();
+
+      const totalPeakElevation = uniquePeaks.reduce((sum, p) => {
+        const val = Number(p.ele || 0);
+        return sum + (Number.isNaN(val) ? 0 : val);
+      }, 0);
+
+      document.getElementById('statClimbCount').textContent = count;
+      document.getElementById('statTotalDistance').textContent = totalDist.toFixed(1);
+      document.getElementById('statTotalGain').textContent = Math.round(totalGain).toLocaleString();
+      document.getElementById('statTotalElevation').textContent = Math.round(totalPeakElevation).toLocaleString();
+
+      const subEl = document.getElementById('statLitPeaksSub');
+      if (subEl) {
+        subEl.textContent = `已點亮 ${uniquePeaks.length} 座山頭`;
+      }
+
+      const desktopBadge = document.getElementById('badge-count-desktop');
+      const mobileBadge = document.getElementById('badge-count-mobile');
+      if (desktopBadge) desktopBadge.textContent = count;
+      if (mobileBadge) mobileBadge.textContent = `(${count})`;
+    }
+
+    /**
+     * 彙整所有已點亮的山頭（去重）
+     */
+    function getUniqueLitPeaks() {
+      const map = new Map();
+      hikeRecords.forEach(rec => {
+        const key = (rec.matchedPeakName || rec.mountainName || '未命名山頭').trim();
+        if (!key) return;
+        const coord = rec.peakCoord || (rec.points && rec.points[rec.points.length - 1]);
+        if (!coord || typeof coord.lat !== 'number' || typeof coord.lng !== 'number') return;
+
+        if (!map.has(key)) {
+          map.set(key, {
+            name: key,
+            mountainName: rec.mountainName,
+            lat: coord.lat,
+            lng: coord.lng,
+            ele: rec.peakElevation || coord.ele || null,
+            recordId: rec.id,
+            date: rec.date,
+            climbTimes: 1
+          });
+        } else {
+          const existing = map.get(key);
+          existing.climbTimes += 1;
+          if (!existing.ele && (rec.peakElevation || coord.ele)) {
+            existing.ele = rec.peakElevation || coord.ele;
+          }
+        }
+      });
+      return Array.from(map.values());
+    }
+
+    /**
+     * 在總覽地圖上繪製所有已匯入/新增的發光 GPX 軌跡與發光山頭標記（含永久山名標籤）
+     * 無紀錄時保持台灣地圖中心 [23.75, 120.96]、縮放 7
+     */
+    function renderOverviewMapLayers() {
+      if (!overviewMap || !overviewRouteGroup || !overviewPeakGroup) return;
+
+      overviewRouteGroup.clearLayers();
+      overviewPeakGroup.clearLayers();
+      recordLayerMap.clear();
+
+      if (hikeRecords.length === 0) {
+        return;
+      }
+
+      const boundsList = [];
+
+      hikeRecords.forEach(rec => {
+        if (!Array.isArray(rec.points) || rec.points.length === 0) return;
+
+        const latLngs = rec.points.map(pt => [pt.lat, pt.lng]);
+        latLngs.forEach(ll => boundsList.push(ll));
+
+        const outerLine = L.polyline(latLngs, {
+          color: '#D98218',
+          weight: 8,
+          opacity: 0.36,
+          lineCap: 'round',
+          lineJoin: 'round',
+          className: 'glow-route-outer'
+        }).addTo(overviewRouteGroup);
+
+        const innerLine = L.polyline(latLngs, {
+          color: '#F59E0B',
+          weight: 3.5,
+          opacity: 0.95,
+          lineCap: 'round',
+          lineJoin: 'round',
+          className: 'glow-route-inner'
+        }).addTo(overviewRouteGroup);
+
+        const popupHtml = `
+          <div class="min-w-[190px] space-y-1.5">
+            <div class="text-xs font-bold text-amber-700">✨ 已點亮軌跡</div>
+            <div class="font-bold text-sm text-gray-900">${escapeHtml(rec.mountainName)}</div>
+            <div class="text-xs text-gray-600">日期：${escapeHtml(rec.date || '未註明')}</div>
+            <div class="text-xs text-gray-700 font-medium">
+              距離 ${Number(rec.distanceKm || 0).toFixed(1)} km · 爬升 ${Math.round(rec.elevationGainM || 0)} m
+            </div>
+            <button
+              type="button"
+              onclick="openDetailModal('${rec.id}')"
+              class="mt-1 w-full py-1 px-2 rounded-lg bg-emerald-900 text-white text-xs font-semibold hover:bg-emerald-950 transition"
+            >
+              查看完整紀念
+            </button>
+          </div>
+        `;
+
+        outerLine.bindPopup(popupHtml);
+        innerLine.bindPopup(popupHtml);
+        recordLayerMap.set(rec.id, { outerLine, innerLine });
+      });
+
+      const litPeaks = getUniqueLitPeaks();
+      litPeaks.forEach(peak => {
+        boundsList.push([peak.lat, peak.lng]);
+
+        const beaconIcon = L.divIcon({
+          className: 'custom-peak-beacon',
+          html: `
+            <div class="peak-beacon-wrapper" title="${escapeHtml(peak.name)}">
+              <span class="peak-beacon-ring"></span>
+              <span class="peak-beacon-core"></span>
+            </div>
+          `,
+          iconSize: [36, 36],
+          iconAnchor: [18, 18],
+          popupAnchor: [0, -18]
+        });
+
+        const marker = L.marker([peak.lat, peak.lng], { icon: beaconIcon }).addTo(overviewPeakGroup);
+
+        const eleShort = peak.ele ? `<span class="peak-label-ele">${Math.round(peak.ele).toLocaleString()}m</span>` : '';
+        marker.bindTooltip(
+          `<span>⛰️ ${escapeHtml(peak.name)}</span>${eleShort}`,
+          {
+            permanent: true,
+            direction: 'top',
+            offset: [0, -16],
+            className: 'lit-peak-label'
+          }
+        );
+
+        marker.on('click', () => {
+          openDetailModal(peak.recordId);
+        });
+      });
+
+      if (boundsList.length > 0 && !overviewMap._hasInitialFit) {
+        overviewMap._hasInitialFit = true;
+        overviewMap.fitBounds(L.latLngBounds(boundsList), { padding: [38, 38], maxZoom: 10 });
+      }
+    }
+
+    /**
+     * 聚焦全島所有已點亮軌跡與山頭；若尚無紀錄則回到台灣中心 [23.75, 120.96] 層級 7
+     */
+    function fitAllOverviewLayers() {
+      if (!overviewMap) return;
+      const coords = [];
+      hikeRecords.forEach(rec => {
+        (rec.points || []).forEach(pt => coords.push([pt.lat, pt.lng]));
+      });
+      getUniqueLitPeaks().forEach(p => coords.push([p.lat, p.lng]));
+
+      if (coords.length > 0) {
+        overviewMap.fitBounds(L.latLngBounds(coords), { padding: [38, 38], maxZoom: 10 });
+      } else {
+        recenterTaiwanMap();
+      }
+    }
+
+    /**
+     * 聚焦特定一筆紀錄的軌跡與山頭
+     */
+    function focusRecordOnMap(recordId) {
+      const rec = hikeRecords.find(r => r.id === recordId);
+      if (!rec) return;
+
+      switchTab('overview');
+      setTimeout(() => {
+        if (!overviewMap) return;
+        overviewMap.invalidateSize();
+        const pts = (rec.points || []).map(p => [p.lat, p.lng]);
+        if (rec.peakCoord) pts.push([rec.peakCoord.lat, rec.peakCoord.lng]);
+
+        if (pts.length > 0) {
+          overviewMap.fitBounds(L.latLngBounds(pts), { padding: [48, 48], maxZoom: 12 });
+        }
+        const layerObj = recordLayerMap.get(recordId);
+        if (layerObj && layerObj.innerLine) {
+          layerObj.innerLine.openPopup();
+        }
+      }, 160);
+    }
+
+    /**
+     * 渲染「已點亮山頭名單」晶片
+     */
+    function renderLitPeaksChips() {
+      const container = document.getElementById('litPeaksChips');
+      const subtitle = document.getElementById('litPeaksSubtitle');
+      if (!container) return;
+
+      const peaks = getUniqueLitPeaks();
+      if (subtitle) {
+        subtitle.textContent = peaks.length > 0 ? `共 ${peaks.length} 座山頭發光中` : '尚未點亮任何山頭';
+      }
+
+      if (peaks.length === 0) {
+        container.innerHTML = `<span class="text-xs text-muted">匯入 GPX 或新增登山紀錄後，走過的山頭會顯示在這裡並於地圖發光。</span>`;
+        return;
+      }
+
+      container.innerHTML = peaks.map(peak => `
+        <button
+          type="button"
+          onclick="focusRecordOnMap('${peak.recordId}')"
+          class="px-3 py-1.5 rounded-full bg-amberSoft/85 hover:bg-amberGlow hover:text-white border border-amber-300 text-amber-950 text-xs font-semibold transition flex items-center gap-1.5 shadow-sm"
+        >
+          <span class="w-2 h-2 rounded-full bg-amberGlow animate-pulse"></span>
+          <span>${escapeHtml(peak.name)}</span>
+          ${peak.ele ? `<span class="opacity-75 text-[11px]">${Math.round(peak.ele).toLocaleString()}m</span>` : ''}
+        </button>
+      `).join('');
+    }
+
+    /**
+     * 渲染總覽頁下方最近 3 筆紀念卡片（無紀錄時顯示空白引導）
+     */
+    function renderRecentCards() {
+      const container = document.getElementById('overviewRecentCards');
+      if (!container) return;
+
+      const recent = hikeRecords.slice(0, 3);
+      if (recent.length === 0) {
+        container.innerHTML = `
+          <div class="col-span-full bg-cardBg rounded-3xl p-7 text-center border border-borderTone space-y-2">
+            <div class="text-3xl">🌲</div>
+            <div class="font-editorial text-base font-bold text-forest">目前尚未有任何登山紀錄（0 次、0 m）</div>
+            <p class="text-xs sm:text-sm text-muted">
+              點擊上方「匯入之前的 GPX」一次匯入多個軌跡檔，或切換到「新增 / 匯入 GPX」記錄你的第一座山。
+            </p>
+          </div>
+        `;
+        return;
+      }
+
+      container.innerHTML = recent.map(rec => buildMemorialCardHtml(rec)).join('');
+    }
+
+    /**
+     * 渲染完整登山紀念冊卡片（支援搜尋）
+     */
+    function renderJournalCards() {
+      const container = document.getElementById('journalCardsContainer');
+      if (!container) return;
+
+      const query = (document.getElementById('journalSearchInput')?.value || '').trim().toLowerCase();
+      const filtered = hikeRecords.filter(rec => {
+        if (!query) return true;
+        const haystack = `${rec.mountainName} ${rec.matchedPeakName || ''} ${rec.companions || ''} ${rec.notes || ''} ${rec.date || ''}`.toLowerCase();
+        return haystack.includes(query);
+      });
+
+      if (filtered.length === 0) {
+        container.innerHTML = `
+          <div class="col-span-full bg-cardBg rounded-3xl p-8 text-center border border-borderTone space-y-2">
+            <div class="text-3xl">🏔️</div>
+            <div class="font-semibold text-forest">找不到符合條件的登山紀錄</div>
+            <p class="text-xs text-muted">試試其他關鍵字，或點選上方「匯入之前的 GPX」加入新足跡。</p>
+          </div>
+        `;
+        return;
+      }
+
+      container.innerHTML = filtered.map(rec => buildMemorialCardHtml(rec)).join('');
+    }
+
+    /**
+     * 建立單張登山紀念卡片 HTML
+     */
+    function buildMemorialCardHtml(rec) {
+      const hasPhoto = Array.isArray(rec.photos) && rec.photos.length > 0;
+      const coverPhoto = hasPhoto ? rec.photos[0] : null;
+      const fallbackImg = `https://placehold.co/800x420/1E3A2A/FDE68A?text=${encodeURIComponent(rec.mountainName + ' · ' + (rec.peakElevation || rec.elevationGainM || 0) + 'm')}`;
+
+      return `
+        <article class="bg-cardBg rounded-3xl overflow-hidden border border-borderTone shadow-card hover:shadow-float transition-all flex flex-col justify-between group">
+          <div>
+            <div class="relative h-44 bg-forest overflow-hidden cursor-pointer" onclick="openDetailModal('${rec.id}')">
+              <img
+                src="${coverPhoto || fallbackImg}"
+                alt="${escapeHtml(rec.mountainName)}"
+                onerror="this.onerror=null;this.src='${fallbackImg}';"
+                class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+              />
+              <div class="absolute inset-0 bg-gradient-to-t from-forestDark/75 via-transparent to-transparent"></div>
+
+              <div class="absolute top-3 left-3 flex items-center gap-1.5">
+                <span class="px-2.5 py-1 rounded-full bg-amberGlow text-white text-[11px] font-bold shadow">
+                  ✨ ${escapeHtml(rec.matchedPeakName || rec.mountainName)}已點亮
+                </span>
+              </div>
+
+              ${hasPhoto && rec.photos.length > 1 ? `
+                <span class="absolute top-3 right-3 px-2 py-0.5 rounded-full bg-black/60 text-white text-[11px] font-medium backdrop-blur-sm">
+                  📷 ${rec.photos.length} 張
+                </span>
+              ` : ''}
+
+              <div class="absolute bottom-3 left-3 right-3 text-white">
+                <div class="text-[11px] text-amber-200 font-medium">${escapeHtml(rec.date || '日期未填')}</div>
+                <h4 class="font-editorial text-lg font-bold leading-snug truncate">${escapeHtml(rec.mountainName)}</h4>
+              </div>
+            </div>
+
+            <div class="p-4 sm:p-5 space-y-3">
+              <div class="grid grid-cols-2 gap-2 text-xs">
+                <div class="px-3 py-2 rounded-xl bg-warmBg border border-borderTone">
+                  <span class="text-muted">總距離：</span>
+                  <strong class="text-forest">${Number(rec.distanceKm || 0).toFixed(1)} km</strong>
+                </div>
+                <div class="px-3 py-2 rounded-xl bg-warmBg border border-borderTone">
+                  <span class="text-muted">累計爬升：</span>
+                  <strong class="text-moss">${Math.round(rec.elevationGainM || 0)} m</strong>
+                </div>
+              </div>
+
+              ${rec.companions ? `
+                <div class="text-xs text-muted flex items-center gap-1.5 truncate">
+                  <span>👥</span>
+                  <span class="truncate">夥伴：${escapeHtml(rec.companions)}</span>
+                </div>
+              ` : ''}
+
+              <p class="text-xs sm:text-sm text-ink/85 line-clamp-2 leading-relaxed min-h-[2.6rem]">
+                ${escapeHtml(rec.notes || '尚未填寫心得筆記，點擊查看或於地圖定位這條 GPX 軌跡。')}
+              </p>
+            </div>
+          </div>
+
+          <div class="px-4 sm:px-5 pb-4 pt-2 border-t border-borderTone/70 flex items-center justify-between gap-2">
+            <button
+              type="button"
+              onclick="focusRecordOnMap('${rec.id}')"
+              class="text-xs font-semibold text-amberGlow hover:text-amber-700 flex items-center gap-1"
+            >
+              <span>🗺️</span>
+              <span>地圖定位</span>
+            </button>
+            <button
+              type="button"
+              onclick="openDetailModal('${rec.id}')"
+              class="px-3 py-1.5 rounded-xl bg-mossLight hover:bg-moss hover:text-white text-forest text-xs font-semibold transition"
+            >
+              查看詳情
+            </button>
+          </div>
+        </article>
+      `;
+    }
+
+    /**
+     * =====================================================================
+     * GPX 解析、Haversine 距離與爬升高度計算、山頭自動比對
+     * =====================================================================
+     */
+
+    function parseGpxText(xmlText, fileName = '') {
+      const parser = new DOMParser();
+      const xmlDoc = parser.parseFromString(xmlText, 'application/xml');
+
+      const parserError = xmlDoc.querySelector('parsererror');
+      if (parserError) {
+        throw new Error('GPX XML 格式無法解析');
+      }
+
+      let ptNodes = Array.from(xmlDoc.getElementsByTagName('trkpt'));
+      if (ptNodes.length === 0) {
+        ptNodes = Array.from(xmlDoc.getElementsByTagName('rtept'));
+      }
+
+      const points = [];
+      let rawElevationCount = 0;
+
+      for (const node of ptNodes) {
+        const lat = parseFloat(node.getAttribute('lat'));
+        const lon = parseFloat(node.getAttribute('lon'));
+        if (Number.isNaN(lat) || Number.isNaN(lon)) continue;
+
+        const eleNode = node.getElementsByTagName('ele')[0];
+        let ele = null;
+        if (eleNode && eleNode.textContent) {
+          const parsedEle = parseFloat(eleNode.textContent);
+          if (!Number.isNaN(parsedEle)) {
+            ele = parsedEle;
+            rawElevationCount++;
+          }
+        }
+        points.push({ lat, lng: lon, ele });
+      }
+
+      if (points.length < 2) {
+        throw new Error('GPX 軌跡點數不足（至少需 2 個座標點）');
+      }
+
+      const gpxNameNode = xmlDoc.querySelector('trk > name') || xmlDoc.querySelector('metadata > name') || xmlDoc.querySelector('name');
+      const gpxTimeNode = xmlDoc.querySelector('trkpt > time') || xmlDoc.querySelector('metadata > time') || xmlDoc.querySelector('time');
+
+      let inferredName = gpxNameNode?.textContent?.trim() || '';
+      if (!inferredName && fileName) {
+        inferredName = fileName.replace(/\.gpx$/i, '').replace(/[_-]+/g, ' ').trim();
+      }
+      if (!inferredName) {
+        inferredName = '未命名山岳路線';
+      }
+
+      let inferredDate = '';
+      if (gpxTimeNode && gpxTimeNode.textContent) {
+        const d = new Date(gpxTimeNode.textContent.trim());
+        if (!Number.isNaN(d.getTime())) {
+          inferredDate = d.toISOString().slice(0, 10);
+        }
+      }
+
+      let totalMeters = 0;
+      for (let i = 1; i < points.length; i++) {
+        totalMeters += haversineMeters(points[i - 1].lat, points[i - 1].lng, points[i].lat, points[i].lng);
+      }
+      const distanceKm = Number((totalMeters / 1000).toFixed(2));
+
+      const hasElevationData = rawElevationCount >= 2;
+      let elevationGainM = 0;
+
+      if (hasElevationData) {
+        let lastValidEle = points.find(p => p.ele !== null)?.ele ?? 1000;
+        const smoothed = points.map(p => {
+          if (p.ele !== null) {
+            lastValidEle = p.ele;
+            return p.ele;
+          }
+          return lastValidEle;
+        });
+
+        for (let i = 1; i < smoothed.length; i++) {
+          const diff = smoothed[i] - smoothed[i - 1];
+          if (diff > 1.5) {
+            elevationGainM += diff;
+          }
+        }
+        elevationGainM = Math.round(elevationGainM);
+      } else {
+        elevationGainM = Math.max(200, Math.round(distanceKm * 85));
+      }
+
+      const matchedPeak = matchReferencePeak(inferredName, points);
+      let peakCoord;
+      if (matchedPeak) {
+        peakCoord = { lat: matchedPeak.lat, lng: matchedPeak.lng, ele: matchedPeak.ele };
+      } else {
+        let highestPt = points[points.length - 1];
+        for (const pt of points) {
+          if (pt.ele !== null && (highestPt.ele === null || pt.ele > highestPt.ele)) {
+            highestPt = pt;
+          }
+        }
+        peakCoord = { lat: highestPt.lat, lng: highestPt.lng, ele: highestPt.ele };
+      }
+
+      return {
+        name: inferredName,
+        date: inferredDate,
+        points,
+        distanceKm,
+        elevationGainM,
+        hasElevationData,
+        matchedPeakName: matchedPeak ? matchedPeak.name : inferredName,
+        peakElevation: matchedPeak ? matchedPeak.ele : peakCoord.ele,
+        peakCoord
+      };
+    }
+
+    function haversineMeters(lat1, lon1, lat2, lon2) {
+      const R = 6371000;
+      const toRad = deg => (deg * Math.PI) / 180;
+      const dLat = toRad(lat2 - lat1);
+      const dLon = toRad(lon2 - lon1);
+      const a =
+        Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+        Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) *
+        Math.sin(dLon / 2) * Math.sin(dLon / 2);
+      const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+      return R * c;
+    }
+
+    function matchReferencePeak(mountainName, points = []) {
+      const cleanName = (mountainName || '').replace(/\s+/g, '').toLowerCase();
+
+      if (cleanName) {
+        for (const peak of TAIWAN_REFERENCE_PEAKS) {
+          const peakClean = peak.name.replace(/\s+/g, '').toLowerCase();
+          if (cleanName.includes(peakClean) || peakClean.includes(cleanName)) {
+            return peak;
+          }
+        }
+      }
+
+      if (Array.isArray(points) && points.length > 0) {
+        let bestPeak = null;
+        let minDistMeters = 2500;
+
+        for (const peak of TAIWAN_REFERENCE_PEAKS) {
+          for (const pt of points) {
+            const d = haversineMeters(pt.lat, pt.lng, peak.lat, peak.lng);
+            if (d < minDistMeters) {
+              minDistMeters = d;
+              bestPeak = peak;
+            }
+          }
+        }
+        if (bestPeak) return bestPeak;
+      }
+
+      return null;
+    }
+
+    /**
+     * =====================================================================
+     * 表單互動、照片 1~3 張預覽、單檔與批次匯入處理
+     * =====================================================================
+     */
+
+    (function setupDragAndDrop() {
+      const dropZone = document.getElementById('gpxDropZone');
+      if (!dropZone) return;
+
+      ['dragenter', 'dragover'].forEach(evtName => {
+        dropZone.addEventListener(evtName, e => {
+          e.preventDefault();
+          e.stopPropagation();
+          dropZone.classList.add('border-amberGlow', 'bg-amberSoft/40');
+        });
+      });
+
+      ['dragleave', 'drop'].forEach(evtName => {
+        dropZone.addEventListener(evtName, e => {
+          e.preventDefault();
+          e.stopPropagation();
+          dropZone.classList.remove('border-amberGlow', 'bg-amberSoft/40');
+        });
+      });
+
+      dropZone.addEventListener('drop', e => {
+        const files = Array.from(e.dataTransfer?.files || []).filter(f => f.name.toLowerCase().endsWith('.gpx'));
+        if (files.length === 0) {
+          showToast('請拖曳副檔名為 .gpx 的軌跡檔案。', 'warning');
+          return;
+        }
+        if (files.length > 1) {
+          importGpxFilesBatch(files);
+        } else {
+          loadSingleGpxIntoForm(files[0]);
+        }
+      });
+    })();
+
+    function handleFormGpxFiles(event) {
+      const files = Array.from(event.target.files || []);
+      event.target.value = '';
+      if (files.length === 0) return;
+
+      if (files.length > 1) {
+        importGpxFilesBatch(files);
+      } else {
+        loadSingleGpxIntoForm(files[0]);
+      }
+    }
+
+    async function loadSingleGpxIntoForm(file) {
+      try {
+        const text = await file.text();
+        const parsed = parseGpxText(text, file.name);
+        draftGpxData = parsed;
+
+        const nameInput = document.getElementById('mountainNameInput');
+        if (nameInput && (!nameInput.value.trim() || nameInput.dataset.autoFilled === 'true')) {
+          nameInput.value = parsed.matchedPeakName || parsed.name;
+          nameInput.dataset.autoFilled = 'true';
+        }
+
+        const dateInput = document.getElementById('hikeDateInput');
+        if (dateInput && parsed.date) {
+          dateInput.value = parsed.date;
+        }
+
+        updateDraftSummaryAndMap();
+        showToast(`已解析「${file.name}」：距離 ${parsed.distanceKm} km、爬升 ${parsed.elevationGainM} m`, 'success');
+      } catch (err) {
+        console.error('GPX 解析錯誤:', err);
+        showToast(`無法解析 ${file.name}：${err.message}`, 'error');
+      }
+    }
+
+    function updateDraftSummaryAndMap() {
+      const summaryEl = document.getElementById('parsedGpxSummary');
+      const distEl = document.getElementById('draftDistance');
+      const eleEl = document.getElementById('draftElevation');
+      const peakEl = document.getElementById('draftMatchedPeak');
+      const eleBadge = document.getElementById('previewElevationBadge');
+
+      const nameInputVal = (document.getElementById('mountainNameInput')?.value || '').trim();
+      const matched = matchReferencePeak(nameInputVal, draftGpxData?.points || []);
+
+      if (draftGpxData) {
+        distEl.textContent = `${draftGpxData.distanceKm.toFixed(1)} km`;
+        eleEl.textContent = `${Math.round(draftGpxData.elevationGainM)} m`;
+        peakEl.textContent = matched ? `${matched.name} (${matched.ele}m)` : (nameInputVal || draftGpxData.matchedPeakName || '軌跡山頭');
+
+        eleBadge.textContent = draftGpxData.hasElevationData ? '含真實海拔 <ele>' : '參考推估海拔';
+        eleBadge.className = draftGpxData.hasElevationData
+          ? 'text-xs px-2.5 py-1 rounded-full bg-mossLight text-forest font-semibold'
+          : 'text-xs px-2.5 py-1 rounded-full bg-amberSoft text-amber-900 font-semibold';
+
+        summaryEl.classList.remove('hidden');
+        summaryEl.innerHTML = `
+          <span>📍 ${draftGpxData.points.length} 個軌跡點</span>
+          <span>·</span>
+          <span>📏 ${draftGpxData.distanceKm} km</span>
+          <span>·</span>
+          <span>⛰️ 爬升 ${draftGpxData.elevationGainM} m</span>
+        `;
+
+        drawPreviewTrack(draftGpxData.points);
+      } else {
+        distEl.textContent = '0.0 km';
+        eleEl.textContent = '0 m';
+        peakEl.textContent = matched ? `${matched.name} (${matched.ele}m)` : '待上傳 GPX';
+        summaryEl.classList.add('hidden');
+        if (previewRouteGroup) previewRouteGroup.clearLayers();
+      }
+    }
+
+    document.addEventListener('input', e => {
+      if (e.target && e.target.id === 'mountainNameInput') {
+        e.target.dataset.autoFilled = 'false';
+        updateDraftSummaryAndMap();
+      }
+    });
+
+    function drawPreviewTrack(points) {
+      if (!previewMap || !previewRouteGroup || !Array.isArray(points) || points.length === 0) return;
+      previewMap.invalidateSize();
+      previewRouteGroup.clearLayers();
+
+      const latLngs = points.map(p => [p.lat, p.lng]);
+      L.polyline(latLngs, {
+        color: '#D98218',
+        weight: 4.5,
+        opacity: 0.92
+      }).addTo(previewRouteGroup);
+
+      L.circleMarker(latLngs[0], {
+        radius: 6,
+        color: '#FFFFFF',
+        weight: 2,
+        fillColor: '#356847',
+        fillOpacity: 1
+      }).bindPopup('起點').addTo(previewRouteGroup);
+
+      L.circleMarker(latLngs[latLngs.length - 1], {
+        radius: 7,
+        color: '#FFFFFF',
+        weight: 2,
+        fillColor: '#D98218',
+        fillOpacity: 1
+      }).bindPopup('終點 / 山頭').addTo(previewRouteGroup);
+
+      previewMap.fitBounds(L.latLngBounds(latLngs), { padding: [24, 24], maxZoom: 14 });
+    }
+
+    async function handlePhotoSelection(event) {
+      const files = Array.from(event.target.files || []);
+      event.target.value = '';
+      if (files.length === 0) return;
+
+      const availableSlots = 3 - draftPhotos.length;
+      if (availableSlots <= 0) {
+        showToast('最多只能上傳 3 張照片，請先移除部分照片再重新選擇。', 'warning');
+        return;
+      }
+
+      if (files.length > availableSlots) {
+        showToast(`每次最多可保留 3 張照片，已為您加入前 ${availableSlots} 張。`, 'warning');
+      }
+
+      const selected = files.slice(0, availableSlots);
+      for (const file of selected) {
+        if (!file.type.startsWith('image/')) continue;
+        const dataUrl = await readFileAsCompressedDataUrl(file);
+        draftPhotos.push(dataUrl);
+      }
+
+      renderPhotoPreviewGrid();
+    }
+
+    function readFileAsCompressedDataUrl(file) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => {
+          const img = new Image();
+          img.onload = () => {
+            const maxDim = 1080;
+            let { width, height } = img;
+            if (width > maxDim || height > maxDim) {
+              if (width > height) {
+                height = Math.round((height * maxDim) / width);
+                width = maxDim;
+              } else {
+                width = Math.round((width * maxDim) / height);
+                height = maxDim;
+              }
+            }
+            const canvas = document.createElement('canvas');
+            canvas.width = width;
+            canvas.height = height;
+            const ctx = canvas.getContext('2d');
+            ctx.drawImage(img, 0, 0, width, height);
+            resolve(canvas.toDataURL('image/jpeg', 0.82));
+          };
+          img.onerror = () => resolve(reader.result);
+          img.src = reader.result;
+        };
+        reader.onerror = reject;
+        reader.readAsDataURL(file);
+      });
+    }
+
+    function renderPhotoPreviewGrid() {
+      const grid = document.getElementById('photoPreviewGrid');
+      const counter = document.getElementById('photoCounterText');
+      if (!grid || !counter) return;
+
+      counter.textContent = `已選 ${draftPhotos.length} / 3 張`;
+
+      if (draftPhotos.length === 0) {
+        grid.classList.add('hidden');
+        grid.innerHTML = '';
+        return;
+      }
+
+      grid.classList.remove('hidden');
+      grid.innerHTML = draftPhotos.map((src, idx) => `
+        <div class="relative rounded-2xl overflow-hidden border border-borderTone aspect-square bg-warmBg group">
+          <img src="${src}" alt="紀念照片 ${idx + 1}" class="w-full h-full object-cover" />
+          <button
+            type="button"
+            onclick="removeDraftPhoto(${idx})"
+            class="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-black/70 hover:bg-red-600 text-white text-xs flex items-center justify-center transition"
+            title="移除此照片"
+          >
+            ✕
+          </button>
+        </div>
+      `).join('');
+    }
+
+    function removeDraftPhoto(index) {
+      draftPhotos.splice(index, 1);
+      renderPhotoPreviewGrid();
+    }
+
+    function clearSelectedPhotos() {
+      draftPhotos = [];
+      renderPhotoPreviewGrid();
+    }
+
+    function handleSaveHikeLog(event) {
+      event.preventDefault();
+
+      const mountainNameRaw = document.getElementById('mountainNameInput').value.trim();
+      const mountainName = mountainNameRaw.replace(/\s*\(\d+m\)\s*$/i, '').trim();
+      const date = document.getElementById('hikeDateInput').value;
+      const companions = document.getElementById('companionsInput').value.trim();
+      const notes = document.getElementById('notesInput').value.trim();
+
+      if (!mountainName) {
+        showToast('請輸入山岳名稱。', 'warning');
+        return;
+      }
+
+      let points = draftGpxData?.points || [];
+      let distanceKm = draftGpxData?.distanceKm ?? 0;
+      let elevationGainM = draftGpxData?.elevationGainM ?? 0;
+
+      const matchedPeak = matchReferencePeak(mountainName, points);
+
+      if (points.length === 0) {
+        if (matchedPeak) {
+          points = generateSyntheticLoopAroundPeak(matchedPeak.lat, matchedPeak.lng, matchedPeak.ele);
+          distanceKm = 6.4;
+          elevationGainM = Math.round(matchedPeak.ele * 0.25);
+        } else {
+          showToast('請先上傳 .gpx 軌跡檔，或選擇台灣常見山岳名稱。', 'warning');
+          return;
+        }
+      }
+
+      const peakCoord = matchedPeak
+        ? { lat: matchedPeak.lat, lng: matchedPeak.lng, ele: matchedPeak.ele }
+        : (draftGpxData?.peakCoord || points[points.length - 1]);
+
+      const newRecord = {
+        id: `hike-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        mountainName,
+        matchedPeakName: matchedPeak ? matchedPeak.name : mountainName,
+        peakElevation: matchedPeak ? matchedPeak.ele : (peakCoord.ele || null),
+        date,
+        companions,
+        notes,
+        distanceKm,
+        elevationGainM,
+        photos: [...draftPhotos],
+        peakCoord,
+        points
+      };
+
+      hikeRecords.unshift(newRecord);
+      saveRecordsToStorage();
+
+      resetUploadDraft();
+      renderAll();
+
+      focusRecordOnMap(newRecord.id);
+      showToast(`已儲存「${mountainName}」並點亮山頭與軌跡！`, 'success');
+    }
+
+    function generateSyntheticLoopAroundPeak(lat, lng, ele) {
+      const steps = 8;
+      const radiusDeg = 0.012;
+      const pts = [];
+      for (let i = 0; i <= steps; i++) {
+        const angle = (i / steps) * Math.PI * 2;
+        pts.push({
+          lat: Number((lat + Math.sin(angle) * radiusDeg * 0.7).toFixed(6)),
+          lng: Number((lng + Math.cos(angle) * radiusDeg).toFixed(6)),
+          ele: i === steps ? ele : Math.max(500, Math.round((ele || 2500) - Math.abs(Math.sin(angle)) * 320))
+        });
+      }
+      return pts;
+    }
+
+    function resetUploadDraft() {
+      const form = document.getElementById('hikeLogForm');
+      if (form) form.reset();
+      const nameInput = document.getElementById('mountainNameInput');
+      if (nameInput) nameInput.dataset.autoFilled = 'false';
+      const dateInput = document.getElementById('hikeDateInput');
+      if (dateInput) dateInput.value = '';
+      setDefaultDateInput();
+      draftGpxData = null;
+      draftPhotos = [];
+      renderPhotoPreviewGrid();
+      updateDraftSummaryAndMap();
+    }
+
+    /**
+     * =====================================================================
+     * 匯入之前的 GPX（單檔或批次多檔）並自動點亮走過的山頭
+     * =====================================================================
+     */
+
+    function handleBatchGpxImport(event) {
+      const files = Array.from(event.target.files || []);
+      event.target.value = '';
+      if (files.length === 0) return;
+      importGpxFilesBatch(files);
+    }
+
+    async function importGpxFilesBatch(files) {
+      let importedCount = 0;
+      const litPeakNames = new Set();
+      let lastImportedId = null;
+
+      for (const file of files) {
+        try {
+          const text = await file.text();
+          const parsed = parseGpxText(text, file.name);
+          const mountainName = parsed.matchedPeakName || parsed.name;
+          const hikeDate = parsed.date || new Date().toISOString().slice(0, 10);
+
+          const newRecord = {
+            id: `gpx-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+            mountainName,
+            matchedPeakName: parsed.matchedPeakName,
+            peakElevation: parsed.peakElevation,
+            date: hikeDate,
+            companions: '',
+            notes: `由先前 GPX 檔案「${file.name}」匯入，自動計算總距離 ${parsed.distanceKm} km 與累計爬升 ${parsed.elevationGainM} m。`,
+            distanceKm: parsed.distanceKm,
+            elevationGainM: parsed.elevationGainM,
+            photos: [],
+            peakCoord: parsed.peakCoord,
+            points: parsed.points
+          };
+
+          hikeRecords.unshift(newRecord);
+          litPeakNames.add(mountainName);
+          lastImportedId = newRecord.id;
+          importedCount++;
+        } catch (err) {
+          console.error(`匯入 ${file.name} 失敗:`, err);
+          showToast(`檔案「${file.name}」匯入失敗：${err.message}`, 'error');
+        }
+      }
+
+      if (importedCount > 0) {
+        saveRecordsToStorage();
+        renderAll();
+        if (lastImportedId) {
+          focusRecordOnMap(lastImportedId);
+        }
+        const peakSummary = Array.from(litPeakNames).join('、');
+        showToast(
+          `成功匯入 ${importedCount} 份 GPX，已點亮山頭：${peakSummary}`,
+          'success'
+        );
+      }
+    }
+
+    /**
+     * =====================================================================
+     * 登山紀錄詳情 Modal 與刪除功能
+     * =====================================================================
+     */
+
+    function openDetailModal(recordId) {
+      const rec = hikeRecords.find(r => r.id === recordId);
+      if (!rec) return;
+
+      const modal = document.getElementById('detailModal');
+      document.getElementById('modalPeakBadge').textContent = `✨ 已點亮山頭：${rec.matchedPeakName || rec.mountainName}`;
+      document.getElementById('modalDateText').textContent = `登山日期：${rec.date || '未註明'}`;
+      document.getElementById('modalTitle').textContent = rec.mountainName;
+      document.getElementById('modalDistance').textContent = `${Number(rec.distanceKm || 0).toFixed(1)} km`;
+      document.getElementById('modalElevation').textContent = `${Math.round(rec.elevationGainM || 0)} m`;
+      document.getElementById('modalCompanions').textContent = rec.companions || '獨攀 / 未填寫';
+      document.getElementById('modalNotes').textContent = rec.notes || '尚未填寫心得筆記。';
+
+      const photosSection = document.getElementById('modalPhotosSection');
+      const photosGrid = document.getElementById('modalPhotosGrid');
+      if (Array.isArray(rec.photos) && rec.photos.length > 0) {
+        photosSection.classList.remove('hidden');
+        photosGrid.innerHTML = rec.photos.map((src, i) => `
+          <div class="rounded-2xl overflow-hidden border border-borderTone aspect-video sm:aspect-square bg-warmBg">
+            <img src="${src}" alt="登山照片 ${i + 1}" class="w-full h-full object-cover" />
+          </div>
+        `).join('');
+      } else {
+        photosSection.classList.add('hidden');
+        photosGrid.innerHTML = '';
+      }
+
+      document.getElementById('modalFocusMapBtn').onclick = () => {
+        closeDetailModal();
+        focusRecordOnMap(rec.id);
+      };
+
+      document.getElementById('modalDeleteBtn').onclick = () => {
+        deleteRecordById(rec.id);
+      };
+
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    }
+
+    function closeDetailModal() {
+      const modal = document.getElementById('detailModal');
+      if (!modal) return;
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+
+    function deleteRecordById(recordId) {
+      const target = hikeRecords.find(r => r.id === recordId);
+      hikeRecords = hikeRecords.filter(r => r.id !== recordId);
+      saveRecordsToStorage();
+      closeDetailModal();
+      renderAll();
+      showToast(`已移除「${target?.mountainName || '該筆'}」登山紀錄。`, 'info');
+    }
+
+    /**
+     * =====================================================================
+     * 工具函式：暖色 Toast 訊息框與 HTML 跳脫
+     * =====================================================================
+     */
+
+    function showToast(message, type = 'info') {
+      const container = document.getElementById('toastContainer');
+      if (!container) return;
+
+      const styles = {
+        success: 'bg-forest text-white border-amber-300/40',
+        warning: 'bg-amber-900 text-amber-50 border-amber-300/40',
+        error: 'bg-red-900 text-white border-red-300/40',
+        info: 'bg-forest text-white border-white/15'
+      };
+
+      const el = document.createElement('div');
+      el.className = `toast-enter pointer-events-auto px-4 py-3 rounded-2xl border shadow-float text-xs sm:text-sm font-medium leading-snug ${styles[type] || styles.info}`;
+      el.textContent = message;
+
+      container.appendChild(el);
+
+      setTimeout(() => {
+        el.style.opacity = '0';
+        el.style.transform = 'translateY(8px)';
+        el.style.transition = 'all 0.25s ease';
+        setTimeout(() => el.remove(), 260);
+      }, 3600);
+    }
+
+    function escapeHtml(str) {
+      if (str === null || str === undefined) return '';
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+  </script>
+</body>
+</html>
