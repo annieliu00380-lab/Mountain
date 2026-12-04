@@ -302,7 +302,7 @@
                 type="text"
                 maxlength="40"
                 placeholder="自訂雲端代號（如 annie-2026）"
-                class="w-40 sm:w-48 px-2 py-1 text-xs text-forest bg-transparent focus:outline-none"
+                class="w-36 sm:w-44 px-2 py-1 text-xs text-forest bg-transparent focus:outline-none"
               />
               <button
                 type="button"
@@ -311,14 +311,15 @@
               >
                 ☁️ 連線同步
               </button>
+              <button
+                type="button"
+                onclick="pullFromCloudSync(false)"
+                class="px-2.5 py-1 rounded-lg bg-amberSoft hover:bg-amber-200 border border-amber-300 text-amber-950 text-xs font-semibold transition shrink-0"
+                title="立即更新雲端最新紀錄"
+              >
+                🔄 立即更新
+              </button>
             </div>
-            <button
-              type="button"
-              onclick="importPresetMountainGpx('yushan')"
-              class="px-3 py-2 rounded-xl bg-amberSoft hover:bg-amber-200 border border-amber-300 text-amber-950 text-xs font-semibold transition"
-            >
-              🧪 一鍵測試 GPX
-            </button>
             <button
               type="button"
               onclick="togglePasteGpxDrawer()"
@@ -971,8 +972,12 @@
     const STORAGE_RECORDS_KEY = 'annies_mountain_climb_records_v1';
     const STORAGE_TITLE_KEY = 'annies_mountain_climb_custom_title_v1';
     const STORAGE_SYNC_CODE_KEY = 'annies_mountain_climb_sync_code_v1';
-    const CLOUD_SYNC_ENDPOINT = 'https://kvdb.io';
+    const CLOUD_SYNC_ENDPOINTS = [
+      'https://keyvalue.immanuel.co/api/KeyVal',
+      'https://kvdb.io',
+    ];
     const DEFAULT_APP_TITLE = "Annie's Mountain Climb";
+    const AUTO_SYNC_INTERVAL_MS = 15000;
 
     const TAIWAN_CENTER = [23.75, 120.96];
     const TAIWAN_DEFAULT_ZOOM = 7;
@@ -1047,6 +1052,9 @@
 
     window.hikeRecords = [];
     let currentSyncCode = '';
+    let activeCloudEndpointIndex = 0;
+    let autoSyncTimerId = null;
+    let lastSyncedFingerprint = '';
     let draftGpxData = null;
     let draftPhotos = [];
     let currentActiveTab = 'map';
@@ -1060,50 +1068,68 @@
     let osmTileLayer = null;
     let topoTileLayer = null;
 
-    window.addEventListener('DOMContentLoaded', () => {
-      try {
-        initCustomTitle();
-        initSyncCodeState();
-        populateMountainDatalist();
-        setDefaultHikeDate();
-        loadRecordsFromStorage();
-        initTaiwanMap();
-        bindEvents();
-        switchTab('map');
-        renderAll();
-        if (currentSyncCode) {
-          pullFromCloudSync(true);
-        }
-      } catch (err) {
-        console.error('初始化發生錯誤:', err);
-        showToast(`初始化錯誤：${err.message}`, 'error');
-      }
-    });
+    function sanitizeSyncCode(raw) {
+      return String(raw || '')
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9_-]/g, '');
+    }
 
-    function initCustomTitle() {
-      try {
-        const saved = localStorage.getItem(STORAGE_TITLE_KEY);
-        const title = saved && saved.trim() ? saved.trim() : DEFAULT_APP_TITLE;
-        applyCustomTitle(title);
-      } catch (err) {
-        applyCustomTitle(DEFAULT_APP_TITLE);
+    function updateSyncStatusBadge(customText) {
+      const badge = document.getElementById('syncStatusBadge');
+      if (!badge) return;
+      if (customText) {
+        badge.textContent = customText;
+        return;
+      }
+      if (currentSyncCode) {
+        badge.textContent = `☁️ 已連線代號：${currentSyncCode}（每15秒自動同步）`;
+      } else {
+        badge.textContent = '💻 僅本機儲存（未設定跨裝置代號）';
       }
     }
 
-    function applyCustomTitle(title) {
-      const clean = (title || '').trim() || DEFAULT_APP_TITLE;
-      const el = document.getElementById('appCustomTitle');
-      if (el) el.textContent = clean;
+    function initSyncCodeState() {
+      let savedCode = '';
+      try {
+        savedCode = sanitizeSyncCode(localStorage.getItem(STORAGE_SYNC_CODE_KEY) || '');
+      } catch (e) {
+        savedCode = '';
+      }
+      currentSyncCode = savedCode;
+      const input = document.getElementById('syncCodeInput');
+      if (input && savedCode) {
+        input.value = savedCode;
+      }
+      updateSyncStatusBadge();
+    }
+
+    function applyCustomTitle(titleText) {
+      const clean = String(titleText || '').trim() || DEFAULT_APP_TITLE;
+      const titleEl = document.getElementById('appCustomTitle');
+      if (titleEl) {
+        titleEl.textContent = clean;
+      }
       document.title = `${clean}｜台灣爬山紀念 App`;
     }
 
+    function initCustomTitle() {
+      let savedTitle = '';
+      try {
+        savedTitle = localStorage.getItem(STORAGE_TITLE_KEY) || '';
+      } catch (e) {
+        savedTitle = '';
+      }
+      applyCustomTitle(savedTitle || DEFAULT_APP_TITLE);
+    }
+
     function openTitleEditor() {
-      const modal = document.getElementById('titleEditorModal');
+      const current = document.getElementById('appCustomTitle')?.textContent?.trim() || DEFAULT_APP_TITLE;
       const input = document.getElementById('customTitleInput');
-      const currentTitle = document.getElementById('appCustomTitle')?.textContent || DEFAULT_APP_TITLE;
-      if (input) input.value = currentTitle;
-      if (modal) modal.classList.remove('hidden');
-      setTimeout(() => input?.focus(), 50);
+      if (input) {
+        input.value = current;
+      }
+      document.getElementById('titleEditorModal')?.classList.remove('hidden');
     }
 
     function closeTitleEditor() {
@@ -1112,30 +1138,36 @@
 
     function saveCustomTitle() {
       const input = document.getElementById('customTitleInput');
-      const nextTitle = (input?.value || '').trim() || DEFAULT_APP_TITLE;
+      const nextTitle = String(input?.value || '').trim() || DEFAULT_APP_TITLE;
       try {
         localStorage.setItem(STORAGE_TITLE_KEY, nextTitle);
-      } catch (err) {
-        console.warn('無法儲存自訂標題:', err);
-      }
+      } catch (e) {}
       applyCustomTitle(nextTitle);
       closeTitleEditor();
+      if (currentSyncCode) {
+        pushToCloudSync();
+      }
       showToast(`已更新主標題為「${nextTitle}」`, 'success');
     }
 
     function resetDefaultTitle() {
       try {
         localStorage.removeItem(STORAGE_TITLE_KEY);
-      } catch (err) {}
+      } catch (e) {}
       applyCustomTitle(DEFAULT_APP_TITLE);
+      const input = document.getElementById('customTitleInput');
+      if (input) input.value = DEFAULT_APP_TITLE;
       closeTitleEditor();
-      showToast(`已還原主標題為「${DEFAULT_APP_TITLE}」`, 'info');
+      if (currentSyncCode) {
+        pushToCloudSync();
+      }
+      showToast('已還原預設主標題', 'info');
     }
 
     function populateMountainDatalist() {
-      const dl = document.getElementById('taiwanPeaksDatalist');
-      if (!dl) return;
-      dl.innerHTML = Object.keys(TAIWAN_PEAK_COORDS)
+      const datalist = document.getElementById('taiwanPeaksDatalist');
+      if (!datalist) return;
+      datalist.innerHTML = Object.keys(TAIWAN_PEAK_COORDS)
         .map((name) => `<option value="${escapeHtml(name)}"></option>`)
         .join('');
     }
@@ -1156,62 +1188,90 @@
         }
         const parsed = JSON.parse(raw);
         window.hikeRecords = Array.isArray(parsed) ? parsed : [];
-      } catch (err) {
-        console.error('讀取紀錄失敗:', err);
+      } catch (e) {
+        console.warn('讀取本機紀錄失敗:', e);
         window.hikeRecords = [];
       }
     }
 
     function saveRecordsToStorage() {
       try {
-        localStorage.setItem(STORAGE_RECORDS_KEY, JSON.stringify(window.hikeRecords));
-      } catch (err) {
-        console.error('儲存紀錄失敗:', err);
-        showToast('瀏覽器儲存空間可能已滿，部分照片可能無法完整保存', 'warning');
+        localStorage.setItem(STORAGE_RECORDS_KEY, JSON.stringify(window.hikeRecords || []));
+      } catch (e) {
+        console.warn('儲存本機紀錄失敗:', e);
+        showToast('本機儲存空間已滿或受限，建議定期匯出 JSON 備份', 'warning');
       }
       if (currentSyncCode) {
         pushToCloudSync();
       }
     }
 
-    function sanitizeSyncCode(rawCode) {
-      return String(rawCode || '')
-        .trim()
-        .toLowerCase()
-        .replace(/[^a-z0-9_-]/g, '');
-    }
-
-    function initSyncCodeState() {
+    window.addEventListener('DOMContentLoaded', () => {
       try {
-        const savedCode = sanitizeSyncCode(localStorage.getItem(STORAGE_SYNC_CODE_KEY) || '');
-        currentSyncCode = savedCode;
-        const input = document.getElementById('syncCodeInput');
-        if (input) input.value = savedCode;
+        initCustomTitle();
+        initSyncCodeState();
+        populateMountainDatalist();
+        setDefaultHikeDate();
+        loadRecordsFromStorage();
+        initTaiwanMap();
+        bindEvents();
+        switchTab('map');
+        renderAll();
+        if (currentSyncCode) {
+          startAutoSyncLoop();
+          pullFromCloudSync(true);
+        }
       } catch (err) {
-        currentSyncCode = '';
+        console.error('初始化發生錯誤:', err);
+        showToast(`初始化錯誤：${err.message}`, 'error');
       }
-      updateSyncStatusBadge();
-    }
-
-    function updateSyncStatusBadge(customText = '') {
-      const badge = document.getElementById('syncStatusBadge');
-      if (!badge) return;
-
-      if (customText) {
-        badge.textContent = customText;
-        return;
-      }
-
-      if (currentSyncCode) {
-        badge.textContent = `☁️ 已設定雲端代號：${currentSyncCode}`;
-      } else {
-        badge.textContent = '💻 僅本機儲存（未設定跨裝置代號）';
-      }
-    }
-
-    function getCloudBucketUrl(code) {
+    });
+    function getCloudBucketUrl(code, endpointIndex = activeCloudEndpointIndex) {
       const clean = sanitizeSyncCode(code);
-      return `${CLOUD_SYNC_ENDPOINT}/annie_climb_${encodeURIComponent(clean)}/journal`;
+      const base = CLOUD_SYNC_ENDPOINTS[endpointIndex] || CLOUD_SYNC_ENDPOINTS[0];
+      const bucketKey = `annie_climb_${clean}_journal`;
+      if (base.includes('keyvalue.immanuel.co')) {
+        return {
+          mode: 'keyvalue',
+          getUrl: `${base}/getValue/${encodeURIComponent(bucketKey)}`,
+          setUrl: `${base}/updateValue/${encodeURIComponent(bucketKey)}/${encodeURIComponent('')}`,
+          baseUrl: base,
+          bucketKey,
+        };
+      }
+      return {
+        mode: 'kvdb',
+        getUrl: `${base}/${encodeURIComponent(bucketKey)}/journal`,
+        setUrl: `${base}/${encodeURIComponent(bucketKey)}/journal`,
+        baseUrl: base,
+        bucketKey,
+      };
+    }
+
+    function computePayloadFingerprint(payload) {
+      const records = Array.isArray(payload?.records) ? payload.records : [];
+      const title = String(payload?.customTitle || '');
+      const idsAndDates = records
+        .map((r) => `${r.id}:${r.date || ''}:${r.mountainName || ''}:${r.distanceKm || 0}:${r.elevationGainM || 0}`)
+        .join('|');
+      return `${title}::${records.length}::${idsAndDates}`;
+    }
+
+    function startAutoSyncLoop() {
+      stopAutoSyncLoop();
+      if (!currentSyncCode) return;
+      autoSyncTimerId = setInterval(() => {
+        if (!document.hidden && currentSyncCode) {
+          pullFromCloudSync(true);
+        }
+      }, AUTO_SYNC_INTERVAL_MS);
+    }
+
+    function stopAutoSyncLoop() {
+      if (autoSyncTimerId) {
+        clearInterval(autoSyncTimerId);
+        autoSyncTimerId = null;
+      }
     }
 
     async function applySyncCodeAndPull() {
@@ -1230,86 +1290,173 @@
         localStorage.setItem(STORAGE_SYNC_CODE_KEY, clean);
       } catch (err) {}
 
+      startAutoSyncLoop();
       updateSyncStatusBadge();
       await pullFromCloudSync(false);
     }
 
-    async function pullFromCloudSync(silent = false) {
-      if (!currentSyncCode) return;
-      updateSyncStatusBadge(`⏳ 正在同步代號「${currentSyncCode}」...`);
-
-      try {
-        const res = await fetch(getCloudBucketUrl(currentSyncCode), {
+    async function fetchCloudRecord(code, endpointIndex) {
+      const target = getCloudBucketUrl(code, endpointIndex);
+      if (target.mode === 'keyvalue') {
+        const res = await fetch(target.getUrl, {
           method: 'GET',
           cache: 'no-store',
         });
-
-        if (res.status === 404) {
-          await pushToCloudSync();
-          updateSyncStatusBadge();
-          if (!silent) {
-            showToast(`已建立雲端手札代號「${currentSyncCode}」並同步目前紀錄`, 'success');
-          }
-          return;
-        }
-
         if (!res.ok) {
-          throw new Error(`雲端回應狀態 ${res.status}`);
+          throw new Error(`HTTP ${res.status}`);
         }
+        const rawText = await res.text();
+        if (!rawText || rawText === 'null' || rawText === '""') {
+          return { exists: false, data: null };
+        }
+        let parsed = null;
+        try {
+          parsed = JSON.parse(rawText);
+          if (typeof parsed === 'string') {
+            parsed = JSON.parse(parsed);
+          }
+        } catch (e) {
+          parsed = null;
+        }
+        if (!parsed || typeof parsed !== 'object') {
+          return { exists: false, data: null };
+        }
+        return { exists: true, data: parsed };
+      }
 
-        const cloudPayload = await res.json();
-        const cloudRecords = Array.isArray(cloudPayload?.records) ? cloudPayload.records : null;
+      const res = await fetch(target.getUrl, {
+        method: 'GET',
+        cache: 'no-store',
+      });
+      if (res.status === 404) {
+        return { exists: false, data: null };
+      }
+      if (!res.ok) {
+        throw new Error(`HTTP ${res.status}`);
+      }
+      const parsed = await res.json();
+      return { exists: true, data: parsed };
+    }
 
-        if (cloudRecords) {
-          window.hikeRecords = cloudRecords;
-          try {
-            localStorage.setItem(STORAGE_RECORDS_KEY, JSON.stringify(window.hikeRecords));
-          } catch (err) {}
+    async function writeCloudRecord(code, payloadObj, endpointIndex) {
+      const target = getCloudBucketUrl(code, endpointIndex);
+      const serialized = JSON.stringify(payloadObj);
 
-          if (typeof cloudPayload.customTitle === 'string' && cloudPayload.customTitle.trim()) {
-            const title = cloudPayload.customTitle.trim();
-            try {
-              localStorage.setItem(STORAGE_TITLE_KEY, title);
-            } catch (err) {}
-            applyCustomTitle(title);
+      if (target.mode === 'keyvalue') {
+        const postUrl = `${target.baseUrl}/updateValue/${encodeURIComponent(target.bucketKey)}/${encodeURIComponent(serialized)}`;
+        const res = await fetch(postUrl, {
+          method: 'POST',
+          cache: 'no-store',
+        });
+        if (!res.ok) {
+          throw new Error(`HTTP ${res.status}`);
+        }
+        return true;
+      }
+
+      const res = await fetch(target.setUrl, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: serialized,
+      });
+      if (!res.ok) {
+        throw new Error(`HTTP ${res.status}`);
+      }
+      return true;
+    }
+
+    async function pullFromCloudSync(silent = false) {
+      if (!currentSyncCode) return;
+      if (!silent) {
+        updateSyncStatusBadge(`⏳ 正在同步代號「${currentSyncCode}」...`);
+      }
+
+      for (let i = 0; i < CLOUD_SYNC_ENDPOINTS.length; i++) {
+        const idx = (activeCloudEndpointIndex + i) % CLOUD_SYNC_ENDPOINTS.length;
+        try {
+          const result = await fetchCloudRecord(currentSyncCode, idx);
+          activeCloudEndpointIndex = idx;
+
+          if (!result.exists) {
+            await pushToCloudSync();
+            updateSyncStatusBadge(`☁️ 已連線代號：${currentSyncCode}（每15秒自動同步）`);
+            if (!silent) {
+              showToast(`已建立雲端手札代號「${currentSyncCode}」並同步目前紀錄`, 'success');
+            }
+            return;
           }
 
-          renderAll();
-          if (!silent) {
-            showToast(`已從雲端代號「${currentSyncCode}」載入 ${cloudRecords.length} 筆紀錄`, 'success');
+          const cloudPayload = result.data || {};
+          const cloudRecords = Array.isArray(cloudPayload?.records) ? cloudPayload.records : null;
+          const nextFingerprint = computePayloadFingerprint(cloudPayload);
+
+          if (cloudRecords) {
+            const hasChanged = nextFingerprint !== lastSyncedFingerprint;
+            lastSyncedFingerprint = nextFingerprint;
+
+            if (hasChanged) {
+              window.hikeRecords = cloudRecords;
+              try {
+                localStorage.setItem(STORAGE_RECORDS_KEY, JSON.stringify(window.hikeRecords));
+              } catch (err) {}
+
+              if (typeof cloudPayload.customTitle === 'string' && cloudPayload.customTitle.trim()) {
+                const title = cloudPayload.customTitle.trim();
+                try {
+                  localStorage.setItem(STORAGE_TITLE_KEY, title);
+                } catch (err) {}
+                applyCustomTitle(title);
+              }
+
+              renderAll();
+              if (!silent) {
+                showToast(`已同步代號「${currentSyncCode}」共 ${cloudRecords.length} 筆紀錄`, 'success');
+              } else {
+                showToast(`已同步更新（${cloudRecords.length} 筆紀錄）`, 'info');
+              }
+            } else if (!silent) {
+              showToast(`代號「${currentSyncCode}」已是最新紀錄（共 ${cloudRecords.length} 筆）`, 'info');
+            }
           }
+
+          updateSyncStatusBadge(`☁️ 已連線代號：${currentSyncCode}（每15秒自動同步）`);
+          return;
+        } catch (err) {
+          console.warn(`端點 ${idx} 拉取失敗:`, err);
         }
-        updateSyncStatusBadge();
-      } catch (err) {
-        console.warn('雲端拉取失敗，改用本機紀錄:', err);
-        updateSyncStatusBadge('⚠️ 雲端暫時無法連線（已保留本機紀錄）');
-        if (!silent) {
-          showToast('目前無法連上雲端同步服務，紀錄仍安全保存在本機', 'warning');
-        }
+      }
+
+      updateSyncStatusBadge('⚠️ 雲端暫時無法連線（已保留本機紀錄）');
+      if (!silent) {
+        showToast('目前無法連上雲端同步服務，紀錄仍安全保存在本機', 'warning');
       }
     }
 
     async function pushToCloudSync() {
       if (!currentSyncCode) return;
-      try {
-        const currentTitle = document.getElementById('appCustomTitle')?.textContent?.trim() || DEFAULT_APP_TITLE;
-        const payload = {
-          updatedAt: new Date().toISOString(),
-          customTitle: currentTitle,
-          records: Array.isArray(window.hikeRecords) ? window.hikeRecords : [],
-        };
+      const currentTitle = document.getElementById('appCustomTitle')?.textContent?.trim() || DEFAULT_APP_TITLE;
+      const payload = {
+        updatedAt: new Date().toISOString(),
+        customTitle: currentTitle,
+        records: Array.isArray(window.hikeRecords) ? window.hikeRecords : [],
+      };
+      const fp = computePayloadFingerprint(payload);
 
-        await fetch(getCloudBucketUrl(currentSyncCode), {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify(payload),
-        });
-        updateSyncStatusBadge();
-      } catch (err) {
-        console.warn('雲端推送失敗:', err);
+      for (let i = 0; i < CLOUD_SYNC_ENDPOINTS.length; i++) {
+        const idx = (activeCloudEndpointIndex + i) % CLOUD_SYNC_ENDPOINTS.length;
+        try {
+          await writeCloudRecord(currentSyncCode, payload, idx);
+          activeCloudEndpointIndex = idx;
+          lastSyncedFingerprint = fp;
+          updateSyncStatusBadge(`☁️ 已同步至代號：${currentSyncCode}`);
+          return;
+        } catch (err) {
+          console.warn(`端點 ${idx} 推送失敗:`, err);
+        }
       }
+      updateSyncStatusBadge('⚠️ 雲端推送失敗（已存於本機）');
     }
 
     function initTaiwanMap() {
@@ -2049,6 +2196,18 @@ ${trkpts}
         await importBackupJsonFile(file);
         e.target.value = '';
       });
+
+      document.addEventListener('visibilitychange', () => {
+        if (!document.hidden && currentSyncCode) {
+          pullFromCloudSync(true);
+        }
+      });
+
+      window.addEventListener('focus', () => {
+        if (currentSyncCode) {
+          pullFromCloudSync(true);
+        }
+      });
     }
 
     function exportBackupJson() {
@@ -2400,7 +2559,7 @@ ${trkpts}
         container.innerHTML = `
           <div class="p-6 rounded-2xl bg-warmBg/80 border border-dashed border-borderTone text-center space-y-2">
             <div class="text-sm font-semibold text-forest">目前還沒有爬山軌跡紀錄</div>
-            <p class="text-xs text-muted">你可以點上方「一鍵測試 GPX」體驗點亮，或到「新增 / 匯入 GPX」上傳自己的 .gpx 檔案。</p>
+            <p class="text-xs text-muted">你可以到「新增 / 匯入 GPX」上傳自己的 .gpx 檔案，或使用「貼上 / 範例 GPX」體驗點亮。</p>
           </div>
         `;
         return;
@@ -2721,6 +2880,8 @@ ${trkpts}
   </script>
 </body>
 </html>
+
+
 
 
 
