@@ -307,6 +307,13 @@
             </button>
             <button
               type="button"
+              onclick="runDomainDiagnostics()"
+              class="px-3 py-2 rounded-xl bg-warmBg hover:bg-stone-200/70 border border-borderTone text-forest text-xs font-medium transition"
+            >
+              🩺 檢查狀態
+            </button>
+            <button
+              type="button"
               onclick="cycleMapLayerMode()"
               class="px-3 py-2 rounded-xl bg-warmBg hover:bg-stone-200/70 border border-borderTone text-forest text-xs font-medium transition"
             >
@@ -455,7 +462,7 @@
             <input
               id="batchGpxInput"
               type="file"
-              accept=".gpx,application/gpx+xml,application/xml,text/xml"
+              accept=".gpx,.xml,text/xml,application/xml,*/*"
               multiple
               class="hidden"
             />
@@ -484,7 +491,7 @@
               <input
                 id="singleGpxInput"
                 type="file"
-                accept=".gpx,application/gpx+xml,application/xml,text/xml"
+                accept=".gpx,.xml,text/xml,application/xml,*/*"
                 class="hidden"
               />
             </label>
@@ -634,7 +641,23 @@
             </p>
           </div>
 
-          <div class="flex items-center gap-2">
+          <div class="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onclick="exportBackupJson()"
+              class="px-3 py-2 rounded-xl bg-amberSoft hover:bg-amber-200 border border-amber-300 text-amber-950 text-xs font-semibold transition"
+            >
+              💾 匯出備份
+            </button>
+            <label class="cursor-pointer inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-warmBg hover:bg-stone-200/70 border border-borderTone text-xs font-semibold text-forest transition">
+              <span>📥 還原備份</span>
+              <input
+                id="restoreBackupInput"
+                type="file"
+                accept=".json,application/json,*/*"
+                class="hidden"
+              />
+            </label>
             <button
               type="button"
               onclick="switchTab('upload')"
@@ -690,7 +713,7 @@
     </div>
   </nav>
 
-  <!-- 自訂主標題 Modal（不使用原生 prompt/alert） -->
+  <!-- 自訂主標題 Modal -->
   <div id="titleEditorModal" class="hidden fixed inset-0 z-50 bg-black/45 backdrop-blur-xs flex items-center justify-center p-4">
     <div class="w-full max-w-md bg-cardBg rounded-3xl p-5 border border-borderTone shadow-xl space-y-4">
       <div class="flex items-center justify-between">
@@ -738,6 +761,143 @@
             儲存標題
           </button>
         </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 編輯既有爬山紀錄 Modal -->
+  <div id="editRecordModal" class="hidden fixed inset-0 z-50 bg-black/45 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+    <div class="w-full max-w-lg bg-cardBg rounded-3xl p-5 border border-borderTone shadow-xl space-y-4 my-auto">
+      <div class="flex items-center justify-between border-b border-borderTone pb-3">
+        <h3 class="text-base font-bold text-forest">✏️ 編輯爬山紀錄</h3>
+        <button
+          type="button"
+          onclick="closeEditRecordModal()"
+          class="w-8 h-8 rounded-full hover:bg-warmBg flex items-center justify-center text-muted"
+        >
+          ✕
+        </button>
+      </div>
+
+      <form id="editRecordForm" class="space-y-3.5">
+        <input type="hidden" id="editRecordIdInput" />
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div class="space-y-1">
+            <label for="editMountainNameInput" class="block text-xs font-semibold text-forest">
+              山岳名稱 <span class="text-red-600">*</span>
+            </label>
+            <input
+              id="editMountainNameInput"
+              type="text"
+              list="taiwanPeaksDatalist"
+              required
+              class="w-full px-3 py-2 rounded-xl border border-borderTone bg-white text-sm focus:outline-none focus:ring-2 focus:ring-moss"
+            />
+          </div>
+
+          <div class="space-y-1">
+            <label for="editHikeDateInput" class="block text-xs font-semibold text-forest">
+              爬山日期 <span class="text-red-600">*</span>
+            </label>
+            <input
+              id="editHikeDateInput"
+              type="date"
+              required
+              class="w-full px-3 py-2 rounded-xl border border-borderTone bg-white text-sm focus:outline-none focus:ring-2 focus:ring-moss"
+            />
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div class="space-y-1">
+            <label for="editDistanceInput" class="block text-xs font-semibold text-forest">
+              總距離 (km)
+            </label>
+            <input
+              id="editDistanceInput"
+              type="number"
+              step="0.01"
+              min="0"
+              class="w-full px-3 py-2 rounded-xl border border-borderTone bg-white text-sm focus:outline-none focus:ring-2 focus:ring-moss"
+            />
+          </div>
+
+          <div class="space-y-1">
+            <label for="editElevationInput" class="block text-xs font-semibold text-forest">
+              爬升高度 (m)
+            </label>
+            <input
+              id="editElevationInput"
+              type="number"
+              step="1"
+              min="0"
+              class="w-full px-3 py-2 rounded-xl border border-borderTone bg-white text-sm focus:outline-none focus:ring-2 focus:ring-moss"
+            />
+          </div>
+        </div>
+
+        <div class="space-y-1">
+          <label for="editCompanionsInput" class="block text-xs font-semibold text-forest">
+            同行夥伴
+          </label>
+          <input
+            id="editCompanionsInput"
+            type="text"
+            class="w-full px-3 py-2 rounded-xl border border-borderTone bg-white text-sm focus:outline-none focus:ring-2 focus:ring-moss"
+          />
+        </div>
+
+        <div class="space-y-1">
+          <label for="editNotesInput" class="block text-xs font-semibold text-forest">
+            心得筆記
+          </label>
+          <textarea
+            id="editNotesInput"
+            rows="3"
+            class="w-full px-3 py-2 rounded-xl border border-borderTone bg-white text-sm focus:outline-none focus:ring-2 focus:ring-moss"
+          ></textarea>
+        </div>
+
+        <div class="flex items-center justify-end gap-2 pt-2">
+          <button
+            type="button"
+            onclick="closeEditRecordModal()"
+            class="px-4 py-2 rounded-xl border border-borderTone text-xs font-medium text-muted hover:bg-warmBg transition"
+          >
+            取消
+          </button>
+          <button
+            type="submit"
+            class="px-5 py-2 rounded-xl bg-forest hover:bg-forestDark text-white text-xs font-semibold transition"
+          >
+            儲存修改
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 照片放大檢視燈箱 -->
+  <div id="photoLightboxModal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4" onclick="closePhotoLightbox()">
+    <div class="max-w-3xl w-full space-y-2" onclick="event.stopPropagation()">
+      <div class="flex items-center justify-between text-white text-xs sm:text-sm">
+        <span id="photoLightboxCaption" class="font-medium truncate">山行照片</span>
+        <button
+          type="button"
+          onclick="closePhotoLightbox()"
+          class="px-3 py-1 rounded-full bg-white/15 hover:bg-white/25 text-white text-xs transition"
+        >
+          關閉 ✕
+        </button>
+      </div>
+      <div class="rounded-2xl overflow-hidden bg-black/50 border border-white/15 flex items-center justify-center max-h-[78vh]">
+        <img
+          id="photoLightboxImg"
+          src=""
+          alt="放大山行照片"
+          class="max-w-full max-h-[78vh] object-contain"
+        />
       </div>
     </div>
   </div>
@@ -835,6 +995,7 @@
     let draftPhotos = [];
     let currentActiveTab = 'map';
     let mapLayerMode = 0;
+    let toastTimer = null;
 
     let leafletMap = null;
     let vectorOverlayGroup = null;
@@ -849,14 +1010,19 @@
      * =====================================================================
      */
     window.addEventListener('DOMContentLoaded', () => {
-      initCustomTitle();
-      populateMountainDatalist();
-      setDefaultHikeDate();
-      loadRecordsFromStorage();
-      initTaiwanMap();
-      bindEvents();
-      switchTab('map');
-      renderAll();
+      try {
+        initCustomTitle();
+        populateMountainDatalist();
+        setDefaultHikeDate();
+        loadRecordsFromStorage();
+        initTaiwanMap();
+        bindEvents();
+        switchTab('map');
+        renderAll();
+      } catch (err) {
+        console.error('初始化發生錯誤:', err);
+        showToast(`初始化錯誤：${err.message}`, 'error');
+      }
     });
 
     function initCustomTitle() {
@@ -957,7 +1123,19 @@
      */
     function initTaiwanMap() {
       const mapEl = document.getElementById('taiwanMap');
-      if (!mapEl || typeof L === 'undefined') return;
+      if (!mapEl) return;
+
+      if (typeof L === 'undefined') {
+        mapEl.innerHTML = `
+          <div class="h-full w-full flex flex-col items-center justify-center p-6 text-center bg-warmBg text-forest space-y-2">
+            <div class="text-base font-bold">⚠️ 地圖元件（Leaflet）尚未載入完成</div>
+            <p class="text-xs text-muted max-w-md">
+              若你的網域或網路環境阻擋了 unpkg.com，請按「檢查狀態」確認網路與外連，或先使用「新增 / 匯入 GPX」與「登山紀念冊」功能。
+            </p>
+          </div>
+        `;
+        return;
+      }
 
       leafletMap = L.map('taiwanMap', {
         center: TAIWAN_CENTER,
@@ -1062,7 +1240,6 @@
           .filter(([lat, lon]) => Number.isFinite(lat) && Number.isFinite(lon));
 
         if (latLngs.length >= 2) {
-          // 軌跡外發光層
           const glowLine = L.polyline(latLngs, {
             color: '#FBBF24',
             weight: 8,
@@ -1070,7 +1247,6 @@
           });
           trailsOverlayGroup.addLayer(glowLine);
 
-          // 軌跡主線
           const coreLine = L.polyline(latLngs, {
             color: '#D97706',
             weight: 3.5,
@@ -1100,7 +1276,6 @@
         }
       });
 
-      // 繪製點亮的山頭燈塔與永久山名標籤
       litPeaksMap.forEach((peak) => {
         const beaconIcon = L.divIcon({
           className: 'custom-peak-beacon',
@@ -1282,60 +1457,105 @@
     }
 
     function parseGpxText(xmlString, fileName = 'track.gpx') {
+      const cleanedXml = String(xmlString || '').replace(/^\uFEFF/, '').trim();
+      if (!cleanedXml) {
+        throw new Error('GPX 檔案內容為空');
+      }
+
       const parser = new DOMParser();
-      const xmlDoc = parser.parseFromString(xmlString, 'application/xml');
-      const parserError = xmlDoc.querySelector('parsererror');
+      let xmlDoc = parser.parseFromString(cleanedXml, 'application/xml');
+      let parserError = xmlDoc.querySelector('parsererror');
       if (parserError) {
-        throw new Error('GPX XML 格式不正確，無法解析');
+        xmlDoc = parser.parseFromString(cleanedXml, 'text/xml');
+        parserError = xmlDoc.querySelector('parsererror');
+      }
+      if (parserError) {
+        xmlDoc = parser.parseFromString(cleanedXml, 'text/html');
       }
 
-      const gpxRoot = xmlDoc.querySelector('gpx');
-      if (!gpxRoot) {
-        throw new Error('檔案中找不到 <gpx> 根節點');
+      const allElements = Array.from(xmlDoc.getElementsByTagName('*'));
+      const findFirstTextByTag = (tagNames) => {
+        const lowerSet = new Set(tagNames.map((t) => t.toLowerCase()));
+        for (const el of allElements) {
+          const localName = (el.localName || el.tagName || '').toLowerCase();
+          if (lowerSet.has(localName)) {
+            const txt = (el.textContent || '').trim();
+            if (txt) return txt;
+          }
+        }
+        return '';
+      };
+
+      const hasGpxTag = allElements.some(
+        (el) => (el.localName || el.tagName || '').toLowerCase() === 'gpx'
+      );
+      const ptNodes = allElements.filter((el) => {
+        const localName = (el.localName || el.tagName || '').toLowerCase();
+        return localName === 'trkpt' || localName === 'rtept';
+      });
+      const fallbackWptNodes =
+        ptNodes.length > 0
+          ? ptNodes
+          : allElements.filter(
+              (el) => (el.localName || el.tagName || '').toLowerCase() === 'wpt'
+            );
+
+      if (!hasGpxTag && fallbackWptNodes.length === 0) {
+        throw new Error('檔案中找不到有效的 GPX 座標節點');
       }
 
-      const trackNameNode =
-        xmlDoc.querySelector('trk > name') ||
-        xmlDoc.querySelector('rte > name') ||
-        xmlDoc.querySelector('metadata > name');
-      const fallbackName = fileName.replace(/\.gpx$/i, '').replace(/[_-]+/g, ' ').trim();
-      const name = (trackNameNode?.textContent || '').trim() || fallbackName || '未命名山岳';
+      const trackNameText = findFirstTextByTag(['name']);
+      const fallbackName = fileName
+        .replace(/\.(gpx|xml)$/i, '')
+        .replace(/[_-]+/g, ' ')
+        .trim();
+      const name = trackNameText || fallbackName || '未命名山岳';
 
-      let ptNodes = Array.from(xmlDoc.querySelectorAll('trkpt'));
-      if (ptNodes.length === 0) {
-        ptNodes = Array.from(xmlDoc.querySelectorAll('rtept'));
-      }
-      if (ptNodes.length === 0) {
-        ptNodes = Array.from(xmlDoc.querySelectorAll('wpt'));
-      }
-      if (ptNodes.length === 0) {
+      if (fallbackWptNodes.length === 0) {
         throw new Error('GPX 檔案中沒有任何座標點（<trkpt> / <rtept> / <wpt>）');
       }
 
       const points = [];
       let extractedDate = '';
 
-      ptNodes.forEach((node) => {
-        const lat = parseFloat(node.getAttribute('lat'));
-        const lon = parseFloat(node.getAttribute('lon'));
+      fallbackWptNodes.forEach((node) => {
+        const latAttr = node.getAttribute('lat') ?? node.getAttribute('LAT');
+        const lonAttr = node.getAttribute('lon') ?? node.getAttribute('LON');
+        const lat = parseFloat(String(latAttr ?? '').trim());
+        const lon = parseFloat(String(lonAttr ?? '').trim());
         if (!Number.isFinite(lat) || !Number.isFinite(lon)) return;
+        if (Math.abs(lat) > 90 || Math.abs(lon) > 180) return;
 
-        const eleText = node.querySelector('ele')?.textContent;
-        const ele = eleText !== undefined && eleText !== null && eleText.trim() !== ''
-          ? parseFloat(eleText)
-          : null;
+        const childElements = Array.from(node.getElementsByTagName('*'));
+        let ele = null;
+        for (const child of childElements) {
+          const childTag = (child.localName || child.tagName || '').toLowerCase();
+          if (childTag === 'ele' || childTag === 'altitude' || childTag === 'alt') {
+            const parsedEle = parseFloat((child.textContent || '').trim());
+            if (Number.isFinite(parsedEle)) {
+              ele = parsedEle;
+              break;
+            }
+          }
+        }
 
         if (!extractedDate) {
-          const timeText = node.querySelector('time')?.textContent?.trim();
-          if (timeText && /^\d{4}-\d{2}-\d{2}/.test(timeText)) {
-            extractedDate = timeText.slice(0, 10);
+          for (const child of childElements) {
+            const childTag = (child.localName || child.tagName || '').toLowerCase();
+            if (childTag === 'time') {
+              const timeText = (child.textContent || '').trim();
+              if (/^\d{4}-\d{2}-\d{2}/.test(timeText)) {
+                extractedDate = timeText.slice(0, 10);
+                break;
+              }
+            }
           }
         }
 
         points.push({
           lat,
           lon,
-          ele: Number.isFinite(ele) ? ele : null,
+          ele,
         });
       });
 
@@ -1345,17 +1565,26 @@
 
       let totalDistKm = 0;
       let totalGainM = 0;
+      let lastValidEle = null;
 
-      for (let i = 1; i < points.length; i++) {
-        const prev = points[i - 1];
+      for (let i = 0; i < points.length; i++) {
         const curr = points[i];
-        totalDistKm += haversineDistanceKm(prev.lat, prev.lon, curr.lat, curr.lon);
-
-        if (prev.ele !== null && curr.ele !== null) {
-          const diff = curr.ele - prev.ele;
-          if (diff > 0) {
-            totalGainM += diff;
+        if (i > 0) {
+          const prev = points[i - 1];
+          const segDist = haversineDistanceKm(prev.lat, prev.lon, curr.lat, curr.lon);
+          if (Number.isFinite(segDist) && segDist > 0) {
+            totalDistKm += segDist;
           }
+        }
+
+        if (curr.ele !== null && Number.isFinite(curr.ele)) {
+          if (lastValidEle !== null) {
+            const diff = curr.ele - lastValidEle;
+            if (diff > 0) {
+              totalGainM += diff;
+            }
+          }
+          lastValidEle = curr.ele;
         }
       }
 
@@ -1394,16 +1623,16 @@
             peakElevation: parsed.peakElevation || null,
             date: parsed.date || new Date().toISOString().slice(0, 10),
             companions: '',
-            notes: `由 GPX 檔案「${file.name}」匯入，總距離 ${parsed.distanceKm} km、累計爬升 ${parsed.elevationGainM} m。`,
-            distanceKm: parsed.distanceKm,
-            elevationGainM: parsed.elevationGainM,
+            notes: `由 GPX 檔案「${file.name}」匯入，總距離 ${Number(parsed.distanceKm).toFixed(2)} km、累計爬升 ${Math.round(parsed.elevationGainM)} m（共 ${parsed.points.length} 點）。`,
+            distanceKm: Number(parsed.distanceKm) || 0,
+            elevationGainM: Math.round(Number(parsed.elevationGainM) || 0),
             photos: [],
             peakCoord: parsed.peakCoord || null,
             points: parsed.points,
           };
 
           window.hikeRecords.unshift(record);
-          successNames.push(mountainName);
+          successNames.push(`${mountainName}（${record.distanceKm.toFixed(2)} km / 爬升 ${record.elevationGainM} m）`);
         } catch (err) {
           failMsgs.push(`${file.name}：${err.message}`);
         }
@@ -1549,7 +1778,7 @@ ${trkpts}
 
     /**
      * =====================================================================
-     * 5. 表單、1~3 張照片預覽與事件綁定
+     * 5. 表單、1~3 張照片預覽、備份與事件綁定
      * =====================================================================
      */
     function bindEvents() {
@@ -1563,8 +1792,8 @@ ${trkpts}
           draftGpxData = parsed;
 
           document.getElementById('gpxFileNameDisplay').textContent = `已選取：${file.name}`;
-          document.getElementById('calcDistancePreview').textContent = parsed.distanceKm.toFixed(2);
-          document.getElementById('calcElevationPreview').textContent = String(parsed.elevationGainM);
+          document.getElementById('calcDistancePreview').textContent = Number(parsed.distanceKm || 0).toFixed(2);
+          document.getElementById('calcElevationPreview').textContent = String(Math.round(Number(parsed.elevationGainM) || 0));
           document.getElementById('calcPointsPreview').textContent = `${parsed.points.length} 點`;
           document.getElementById('calcMatchedPeakPreview').textContent =
             parsed.matchedPeakName || parsed.name || '未匹配名山';
@@ -1609,11 +1838,15 @@ ${trkpts}
         }
 
         for (const file of toAdd) {
-          const compressedDataUrl = await readAndCompressImage(file, 960, 0.78);
-          draftPhotos.push({
-            name: file.name,
-            url: compressedDataUrl,
-          });
+          try {
+            const compressedDataUrl = await readAndCompressImage(file, 960, 0.78);
+            draftPhotos.push({
+              name: file.name,
+              url: compressedDataUrl,
+            });
+          } catch (err) {
+            showToast(`照片「${file.name}」處理失敗`, 'warning');
+          }
         }
 
         renderPhotoDraftGrid();
@@ -1624,6 +1857,107 @@ ${trkpts}
         e.preventDefault();
         handleClimbFormSubmit();
       });
+
+      document.getElementById('editRecordForm')?.addEventListener('submit', (e) => {
+        e.preventDefault();
+        handleEditRecordSubmit();
+      });
+
+      document.getElementById('restoreBackupInput')?.addEventListener('change', async (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        await importBackupJsonFile(file);
+        e.target.value = '';
+      });
+    }
+
+    function exportBackupJson() {
+      try {
+        const currentTitle = document.getElementById('appCustomTitle')?.textContent?.trim() || DEFAULT_APP_TITLE;
+        const payload = {
+          app: "Annie's Mountain Climb",
+          version: 1,
+          exportedAt: new Date().toISOString(),
+          customTitle: currentTitle,
+          records: Array.isArray(window.hikeRecords) ? window.hikeRecords : [],
+        };
+
+        const jsonStr = JSON.stringify(payload, null, 2);
+        const blob = new Blob([jsonStr], { type: 'application/json;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const dateStamp = new Date().toISOString().slice(0, 10);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = `annies-mountain-climb-backup-${dateStamp}.json`;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+
+        showToast(`已匯出 ${payload.records.length} 筆紀錄的備份檔`, 'success');
+      } catch (err) {
+        console.error('匯出備份失敗:', err);
+        showToast(`匯出備份失敗：${err.message}`, 'error');
+      }
+    }
+
+    async function importBackupJsonFile(file) {
+      try {
+        const rawText = await file.text();
+        const parsed = JSON.parse(rawText);
+        const rawRecords = Array.isArray(parsed)
+          ? parsed
+          : Array.isArray(parsed?.records)
+            ? parsed.records
+            : null;
+
+        if (!rawRecords) {
+          throw new Error('備份檔格式不正確，找不到爬山紀錄陣列');
+        }
+
+        const sanitizedRecords = rawRecords
+          .filter((item) => item && typeof item === 'object')
+          .map((item, idx) => ({
+            id: String(item.id || `backup-${Date.now()}-${idx}`),
+            mountainName: String(item.mountainName || item.matchedPeakName || '未命名山岳').trim(),
+            matchedPeakName: String(item.matchedPeakName || '').trim(),
+            peakElevation: item.peakElevation ? Number(item.peakElevation) : null,
+            date: String(item.date || new Date().toISOString().slice(0, 10)),
+            companions: String(item.companions || ''),
+            notes: String(item.notes || ''),
+            distanceKm: Number(item.distanceKm) || 0,
+            elevationGainM: Number(item.elevationGainM) || 0,
+            photos: Array.isArray(item.photos) ? item.photos.slice(0, 3) : [],
+            peakCoord:
+              item.peakCoord &&
+              Number.isFinite(Number(item.peakCoord.lat)) &&
+              Number.isFinite(Number(item.peakCoord.lon))
+                ? {
+                    lat: Number(item.peakCoord.lat),
+                    lon: Number(item.peakCoord.lon),
+                    ele: item.peakCoord.ele ? Number(item.peakCoord.ele) : null,
+                  }
+                : null,
+            points: Array.isArray(item.points) ? item.points : [],
+          }));
+
+        if (parsed && !Array.isArray(parsed) && typeof parsed.customTitle === 'string' && parsed.customTitle.trim()) {
+          const restoredTitle = parsed.customTitle.trim();
+          try {
+            localStorage.setItem(STORAGE_TITLE_KEY, restoredTitle);
+          } catch (e) {}
+          applyCustomTitle(restoredTitle);
+        }
+
+        window.hikeRecords = sanitizedRecords;
+        saveRecordsToStorage();
+        renderAll();
+        fitTaiwanOverview();
+        showToast(`已還原 ${sanitizedRecords.length} 筆爬山紀錄與點亮狀態`, 'success');
+      } catch (err) {
+        console.error('還原備份失敗:', err);
+        showToast(`還原備份失敗：${err.message}`, 'error');
+      }
     }
 
     function readAndCompressImage(file, maxDim = 960, quality = 0.78) {
@@ -1678,7 +2012,8 @@ ${trkpts}
             <img
               src="${photo.url}"
               alt="${escapeHtml(photo.name)}"
-              class="w-full h-full object-cover"
+              onclick="openPhotoLightbox('${escapeJsSingleQuote(photo.url)}', '${escapeJsSingleQuote(photo.name || '山行照片')}')"
+              class="w-full h-full object-cover cursor-zoom-in"
               onerror="this.src='https://placehold.co/400x300/E3DDD0/1E3F20?text=Photo'"
             />
             <button
@@ -1758,7 +2093,7 @@ ${trkpts}
 
     /**
      * =====================================================================
-     * 6. 畫面渲染、分頁切換與手機預覽
+     * 6. 畫面渲染、分頁切換、編輯視窗與燈箱
      * =====================================================================
      */
     function switchTab(tabName) {
@@ -1926,12 +2261,13 @@ ${trkpts}
                   ${rec.photos
                     .slice(0, 3)
                     .map(
-                      (url) => `
+                      (url, pIdx) => `
                       <div class="rounded-xl overflow-hidden border border-borderTone aspect-[4/3] bg-warmBg">
                         <img
                           src="${url}"
                           alt="${escapeHtml(rec.mountainName)}"
-                          class="w-full h-full object-cover"
+                          onclick="openPhotoLightbox('${escapeJsSingleQuote(url)}', '${escapeJsSingleQuote(`${rec.mountainName}（第 ${pIdx + 1} 張）`)}')"
+                          class="w-full h-full object-cover cursor-zoom-in"
                           onerror="this.src='https://placehold.co/300x225/E3DDD0/1E3F20?text=Peak'"
                         />
                       </div>
@@ -1973,29 +2309,145 @@ ${trkpts}
 
                 ${
                   rec.notes
-                    ? `<p class="text-xs sm:text-sm text-ink/90 mt-3 leading-relaxed whitespace-pre-line">${escapeHtml(rec.notes)}</p>`
+                    ? `<p class="text-xs sm:text-sm text-ink/90 mt-3 whitespace-pre-line leading-relaxed">${escapeHtml(rec.notes)}</p>`
                     : ''
                 }
 
                 ${photosHtml}
               </div>
 
-              <div class="pt-2 border-t border-borderTone/70 flex items-center justify-between">
+              <div class="pt-2 border-t border-borderTone/70 flex items-center justify-between gap-2">
                 <span class="text-[11px] text-muted">
                   ${Array.isArray(rec.points) && rec.points.length > 0 ? `含 ${rec.points.length} 個 GPX 座標點` : '無 GPX 軌跡點'}
                 </span>
-                <button
-                  type="button"
-                  onclick="focusRecordOnMap('${rec.id}', true)"
-                  class="px-3 py-1.5 rounded-xl bg-forest hover:bg-forestDark text-white text-xs font-semibold transition"
-                >
-                  🗺️ 在地圖定位
-                </button>
+                <div class="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onclick="openEditRecordModal('${rec.id}')"
+                    class="px-2.5 py-1.5 rounded-xl bg-white hover:bg-amberSoft border border-borderTone text-xs font-semibold text-forest transition"
+                  >
+                    ✏️ 編輯
+                  </button>
+                  <button
+                    type="button"
+                    onclick="focusRecordOnMap('${rec.id}', true)"
+                    class="px-3 py-1.5 rounded-xl bg-forest hover:bg-forestDark text-white text-xs font-semibold transition"
+                  >
+                    🗺️ 在地圖定位
+                  </button>
+                </div>
               </div>
             </article>
           `;
         })
         .join('');
+    }
+
+    function openEditRecordModal(recordId) {
+      const rec = (window.hikeRecords || []).find((r) => r.id === recordId);
+      if (!rec) {
+        showToast('找不到要編輯的爬山紀錄', 'warning');
+        return;
+      }
+
+      document.getElementById('editRecordIdInput').value = rec.id;
+      document.getElementById('editMountainNameInput').value = rec.mountainName || '';
+      document.getElementById('editHikeDateInput').value = rec.date || new Date().toISOString().slice(0, 10);
+      document.getElementById('editDistanceInput').value = String(Number(rec.distanceKm) || 0);
+      document.getElementById('editElevationInput').value = String(Math.round(Number(rec.elevationGainM) || 0));
+      document.getElementById('editCompanionsInput').value = rec.companions || '';
+      document.getElementById('editNotesInput').value = rec.notes || '';
+
+      document.getElementById('editRecordModal')?.classList.remove('hidden');
+    }
+
+    function closeEditRecordModal() {
+      document.getElementById('editRecordModal')?.classList.add('hidden');
+    }
+
+    function handleEditRecordSubmit() {
+      const recordId = document.getElementById('editRecordIdInput')?.value || '';
+      const idx = (window.hikeRecords || []).findIndex((r) => r.id === recordId);
+      if (idx === -1) {
+        showToast('找不到對應的爬山紀錄', 'error');
+        return;
+      }
+
+      const mountainName = (document.getElementById('editMountainNameInput')?.value || '').trim();
+      if (!mountainName) {
+        showToast('山岳名稱不可為空', 'warning');
+        return;
+      }
+
+      const existing = window.hikeRecords[idx];
+      const hikeDate = (document.getElementById('editHikeDateInput')?.value || '').trim() || existing.date;
+      const distanceKm = Math.max(0, Number(document.getElementById('editDistanceInput')?.value) || 0);
+      const elevationGainM = Math.max(0, Math.round(Number(document.getElementById('editElevationInput')?.value) || 0));
+      const companions = (document.getElementById('editCompanionsInput')?.value || '').trim();
+      const notes = (document.getElementById('editNotesInput')?.value || '').trim();
+
+      const matched = matchPeakFromNameOrCoords(mountainName, existing.points || []);
+
+      window.hikeRecords[idx] = {
+        ...existing,
+        mountainName,
+        matchedPeakName: matched.matchedPeakName || existing.matchedPeakName || '',
+        peakElevation: matched.peakElevation || existing.peakElevation || null,
+        peakCoord: matched.peakCoord || existing.peakCoord || null,
+        date: hikeDate,
+        distanceKm,
+        elevationGainM,
+        companions,
+        notes,
+      };
+
+      saveRecordsToStorage();
+      renderAll();
+      closeEditRecordModal();
+      showToast(`已更新「${mountainName}」紀錄`, 'success');
+    }
+
+    function openPhotoLightbox(url, caption = '山行照片') {
+      const modal = document.getElementById('photoLightboxModal');
+      const img = document.getElementById('photoLightboxImg');
+      const cap = document.getElementById('photoLightboxCaption');
+      if (!modal || !img || !url) return;
+
+      img.src = url;
+      if (cap) cap.textContent = caption;
+      modal.classList.remove('hidden');
+    }
+
+    function closePhotoLightbox() {
+      const modal = document.getElementById('photoLightboxModal');
+      const img = document.getElementById('photoLightboxImg');
+      modal?.classList.add('hidden');
+      if (img) img.src = '';
+    }
+
+    function showToast(message, type = 'info') {
+      const banner = document.getElementById('toastBanner');
+      if (!banner) return;
+
+      const styleMap = {
+        success: 'bg-forest text-white border-forestDark',
+        warning: 'bg-amberSoft text-amber-950 border-amber-300',
+        error: 'bg-red-700 text-white border-red-800',
+        info: 'bg-cardBg text-forest border-borderTone',
+      };
+
+      banner.className = `fixed top-16 right-3 sm:right-6 z-50 max-w-sm px-4 py-3 rounded-2xl shadow-lg border text-xs sm:text-sm font-medium transition-all ${
+        styleMap[type] || styleMap.info
+      }`;
+      banner.textContent = String(message || '');
+      banner.classList.remove('hidden');
+
+      if (toastTimer) {
+        clearTimeout(toastTimer);
+      }
+      toastTimer = setTimeout(() => {
+        banner.classList.add('hidden');
+      }, 3600);
     }
 
     function deleteRecord(recordId) {
@@ -2017,27 +2469,28 @@ ${trkpts}
       showToast('已清空所有爬山紀錄與點亮狀態', 'info');
     }
 
-    function showToast(message, type = 'info') {
-      const el = document.getElementById('toastBanner');
-      if (!el) return;
+    function runDomainDiagnostics() {
+      const hasLeaflet = typeof L !== 'undefined';
+      const hasTailwind = typeof tailwind !== 'undefined';
+      let storageOk = false;
+      try {
+        localStorage.setItem('__gpx_test__', '1');
+        localStorage.removeItem('__gpx_test__');
+        storageOk = true;
+      } catch (e) {
+        storageOk = false;
+      }
 
-      const styles = {
-        success: 'bg-forest text-white border-forestDark',
-        warning: 'bg-amberSoft text-amber-950 border-amber-300',
-        error: 'bg-red-700 text-white border-red-800',
-        info: 'bg-cardBg text-forest border-borderTone',
-      };
+      const protocol = window.location.protocol;
+      const summary = [
+        `協定：${protocol}`,
+        `Leaflet：${hasLeaflet ? '正常' : '未載入'}`,
+        `Tailwind：${hasTailwind ? '正常' : '未載入'}`,
+        `本機儲存：${storageOk ? '正常' : '受限'}`,
+        `目前紀錄：${(window.hikeRecords || []).length} 筆`,
+      ].join('｜');
 
-      el.className = `fixed top-16 right-3 sm:right-6 z-50 max-w-sm px-4 py-3 rounded-2xl shadow-lg border text-xs sm:text-sm font-medium transition-all ${
-        styles[type] || styles.info
-      }`;
-      el.textContent = message;
-      el.classList.remove('hidden');
-
-      clearTimeout(window.__toastTimer);
-      window.__toastTimer = setTimeout(() => {
-        el.classList.add('hidden');
-      }, 3200);
+      showToast(summary, hasLeaflet && storageOk ? 'info' : 'warning');
     }
 
     function escapeHtml(str) {
@@ -2048,9 +2501,18 @@ ${trkpts}
         .replace(/"/g, '&quot;')
         .replace(/'/g, '&#39;');
     }
+
+    function escapeJsSingleQuote(str) {
+      return String(str ?? '')
+        .replace(/\\/g, '\\\\')
+        .replace(/'/g, "\\'")
+        .replace(/\r?\n/g, ' ');
+    }
   </script>
 </body>
 </html>
+
+
 
 
 
