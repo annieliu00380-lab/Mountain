@@ -966,7 +966,7 @@
   <script type="module">
     import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
     import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
-    import { getFirestore, doc, getDoc, setDoc } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+    import { getFirestore, doc, getDoc, setDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
     const rawConfig = typeof __firebase_config !== "undefined" ? __firebase_config : "";
     const appId = typeof __app_id !== "undefined" ? __app_id : "annies-mountain-climb";
@@ -974,6 +974,7 @@
 
     let firestoreDb = null;
     let authReadyPromise = null;
+    let activeUnsubscribe = null;
 
     if (rawConfig) {
       try {
@@ -1030,7 +1031,7 @@
         const ref = getSharedJournalDocRef(code);
         const compactRecords = (Array.isArray(payload?.records) ? payload.records : []).map((rec) => ({
           ...rec,
-          points: Array.isArray(rec.points) ? rec.points.slice(0, 600) : [],
+          points: Array.isArray(rec.points) ? rec.points.slice(0, 800) : [],
           photos: Array.isArray(rec.photos) ? rec.photos.slice(0, 2) : [],
         }));
         await setDoc(ref, {
@@ -1039,6 +1040,27 @@
           records: compactRecords,
         });
         return true;
+      },
+      async subscribeJournal(code, onRemoteChange) {
+        if (activeUnsubscribe) {
+          activeUnsubscribe();
+          activeUnsubscribe = null;
+        }
+        if (!this.isAvailable() || !code) return;
+        const user = await authReadyPromise;
+        if (!user) return;
+        const ref = getSharedJournalDocRef(code);
+        activeUnsubscribe = onSnapshot(
+          ref,
+          (snap) => {
+            if (snap.exists() && typeof onRemoteChange === "function") {
+              onRemoteChange(snap.data());
+            }
+          },
+          (err) => {
+            console.warn("雲端即時監聽略過:", err);
+          }
+        );
       },
     };
   </script>
@@ -1058,7 +1080,8 @@
       'https://kvdb.io',
     ];
     const DEFAULT_APP_TITLE = "Annie's Mountain Climb";
-    const AUTO_SYNC_INTERVAL_MS = 15000;
+    const AUTO_SYNC_INTERVAL_MS = 10000;
+    const FETCH_TIMEOUT_MS = 7000;
 
     const TAIWAN_CENTER = [23.75, 120.96];
     const TAIWAN_DEFAULT_ZOOM = 7;
@@ -1164,7 +1187,10 @@
         return;
       }
       if (currentSyncCode) {
-        badge.textContent = `☁️ 已連線代號：${currentSyncCode}（每15秒自動同步）`;
+        const modeLabel = window.cloudSyncProvider && window.cloudSyncProvider.isAvailable()
+          ? '雲端即時同步中'
+          : '每10秒自動同步';
+        badge.textContent = `☁️ 已連線代號：${currentSyncCode}（${modeLabel}）`;
       } else {
         badge.textContent = '💻 僅本機儲存（未設定跨裝置代號）';
       }
@@ -1338,9 +1364,77 @@
       return `${title}::${records.length}::${idsAndDates}`;
     }
 
+    // 依紀錄 id 合併本機與雲端紀錄，避免兩端同時新增時互相覆蓋
+    function mergeRecordsById(localList, cloudList) {
+      const map = new Map();
+      const safeLocal = Array.isArray(localList) ? localList : [];
+      const safeCloud = Array.isArray(cloudList) ? cloudList : [];
+
+      safeCloud.forEach((rec) => {
+        if (rec && rec.id) {
+          map.set(String(rec.id), rec);
+        }
+      });
+
+      safeLocal.forEach((rec) => {
+        if (rec && rec.id) {
+          const key = String(rec.id);
+          const existing = map.get(key);
+          if (!existing) {
+            map.set(key, rec);
+          } else {
+            const localLen = Array.isArray(rec.points) ? rec.points.length : 0;
+            const cloudLen = Array.isArray(existing.points) ? existing.points.length : 0;
+            map.set(key, localLen >= cloudLen ? { ...existing, ...rec } : { ...rec, ...existing });
+          }
+        }
+      });
+
+      return Array.from(map.values()).sort((a, b) => {
+        const dateA = String(a.date || '');
+        const dateB = String(b.date || '');
+        if (dateA !== dateB) return dateB.localeCompare(dateA);
+        return String(b.id || '').localeCompare(String(a.id || ''));
+      });
+    }
+
     function startAutoSyncLoop() {
       stopAutoSyncLoop();
       if (!currentSyncCode) return;
+
+      (async () => {
+        try {
+          if (window.cloudSyncProvider && typeof window.cloudSyncProvider.subscribeJournal === 'function') {
+            await window.cloudSyncProvider.subscribeJournal(currentSyncCode, (remoteData) => {
+              if (!remoteData || !Array.isArray(remoteData.records)) return;
+              const merged = mergeRecordsById(window.hikeRecords, remoteData.records);
+              const fp = computePayloadFingerprint({
+                customTitle: remoteData.customTitle || '',
+                records: merged,
+              });
+              if (fp !== lastSyncedFingerprint || merged.length !== window.hikeRecords.length) {
+                lastSyncedFingerprint = fp;
+                window.hikeRecords = merged;
+                try {
+                  localStorage.setItem(STORAGE_RECORDS_KEY, JSON.stringify(window.hikeRecords));
+                } catch (err) {}
+                if (typeof remoteData.customTitle === 'string' && remoteData.customTitle.trim()) {
+                  const title = remoteData.customTitle.trim();
+                  try {
+                    localStorage.setItem(STORAGE_TITLE_KEY, title);
+                  } catch (err) {}
+                  applyCustomTitle(title);
+                }
+                renderAll();
+                updateSyncStatusBadge();
+              }
+            });
+          }
+        } catch (err) {
+          console.warn('啟動雲端即時監聽略過:', err);
+        }
+      })();
+
       autoSyncTimerId = setInterval(() => {
         if (!document.hidden && currentSyncCode) {
           pullFromCloudSync(true);
@@ -1366,14 +1460,30 @@
       }
 
       currentSyncCode = clean;
-      if (input) input.value = clean;
+      if (input) {
+        input.value = clean;
+      }
       try {
         localStorage.setItem(STORAGE_SYNC_CODE_KEY, clean);
-      } catch (err) {}
+      } catch (e) {}
 
+      lastSyncedFingerprint = '';
+      updateSyncStatusBadge(`⏳ 正在連線代號「${clean}」...`);
       startAutoSyncLoop();
-      updateSyncStatusBadge();
       await pullFromCloudSync(false);
+    }
+
+    async function fetchWithTimeout(url, options = {}, timeoutMs = FETCH_TIMEOUT_MS) {
+      const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+      try {
+        return await fetch(url, {
+          ...options,
+          signal: controller ? controller.signal : undefined,
+        });
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
     }
 
     async function fetchCloudRecord(code, endpointIndex) {
@@ -1383,7 +1493,7 @@
 
       const target = getCloudBucketUrl(code, endpointIndex);
       if (target.mode === 'keyvalue') {
-        const res = await fetch(target.getUrl, {
+        const res = await fetchWithTimeout(target.getUrl, {
           method: 'GET',
           cache: 'no-store',
         });
@@ -1409,7 +1519,7 @@
         return { exists: true, data: parsed };
       }
 
-      const res = await fetch(target.getUrl, {
+      const res = await fetchWithTimeout(target.getUrl, {
         method: 'GET',
         cache: 'no-store',
       });
@@ -1429,11 +1539,19 @@
       }
 
       const target = getCloudBucketUrl(code, endpointIndex);
-      const serialized = JSON.stringify(payloadObj);
+      const compactPayload = {
+        ...payloadObj,
+        records: (Array.isArray(payloadObj?.records) ? payloadObj.records : []).map((rec) => ({
+          ...rec,
+          points: Array.isArray(rec.points) ? rec.points.slice(0, 400) : [],
+          photos: Array.isArray(rec.photos) ? rec.photos.slice(0, 1) : [],
+        })),
+      };
+      const serialized = JSON.stringify(compactPayload);
 
       if (target.mode === 'keyvalue') {
         const postUrl = `${target.baseUrl}/updateValue/${encodeURIComponent(target.bucketKey)}/${encodeURIComponent(serialized)}`;
-        const res = await fetch(postUrl, {
+        const res = await fetchWithTimeout(postUrl, {
           method: 'POST',
           cache: 'no-store',
         });
@@ -1443,7 +1561,7 @@
         return true;
       }
 
-      const res = await fetch(target.setUrl, {
+      const res = await fetchWithTimeout(target.setUrl, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -1470,7 +1588,8 @@
 
           if (!result.exists) {
             await pushToCloudSync();
-            updateSyncStatusBadge(`☁️ 已連線代號：${currentSyncCode}（每15秒自動同步）`);
+            await pullFromCloudSync(true);
+            updateSyncStatusBadge();
             if (!silent) {
               showToast(`已建立雲端手札代號「${currentSyncCode}」並同步目前紀錄`, 'success');
             }
@@ -1479,14 +1598,22 @@
 
           const cloudPayload = result.data || {};
           const cloudRecords = Array.isArray(cloudPayload?.records) ? cloudPayload.records : null;
-          const nextFingerprint = computePayloadFingerprint(cloudPayload);
 
           if (cloudRecords) {
-            const hasChanged = nextFingerprint !== lastSyncedFingerprint;
+            const mergedRecords = mergeRecordsById(window.hikeRecords, cloudRecords);
+            const mergedPayload = {
+              ...cloudPayload,
+              records: mergedRecords,
+            };
+            const nextFingerprint = computePayloadFingerprint(mergedPayload);
+            const hasChanged =
+              !silent ||
+              nextFingerprint !== lastSyncedFingerprint ||
+              mergedRecords.length !== window.hikeRecords.length;
             lastSyncedFingerprint = nextFingerprint;
 
             if (hasChanged) {
-              window.hikeRecords = cloudRecords;
+              window.hikeRecords = mergedRecords;
               try {
                 localStorage.setItem(STORAGE_RECORDS_KEY, JSON.stringify(window.hikeRecords));
               } catch (err) {}
@@ -1500,17 +1627,21 @@
               }
 
               renderAll();
+              if (mergedRecords.length > cloudRecords.length || !silent) {
+                await writeCloudRecord(currentSyncCode, mergedPayload, idx);
+              }
+
               if (!silent) {
-                showToast(`已同步代號「${currentSyncCode}」共 ${cloudRecords.length} 筆紀錄`, 'success');
+                showToast(`已同步代號「${currentSyncCode}」共 ${mergedRecords.length} 筆紀錄`, 'success');
               } else {
-                showToast(`已同步更新（${cloudRecords.length} 筆紀錄）`, 'info');
+                showToast(`已同步更新（${mergedRecords.length} 筆紀錄）`, 'info');
               }
             } else if (!silent) {
-              showToast(`代號「${currentSyncCode}」已是最新紀錄（共 ${cloudRecords.length} 筆）`, 'info');
+              showToast(`代號「${currentSyncCode}」已是最新紀錄（共 ${window.hikeRecords.length} 筆）`, 'info');
             }
           }
 
-          updateSyncStatusBadge(`☁️ 已連線代號：${currentSyncCode}（每15秒自動同步）`);
+          updateSyncStatusBadge();
           return;
         } catch (err) {
           console.warn(`端點 ${idx} 拉取失敗:`, err);
@@ -1539,7 +1670,7 @@
           await writeCloudRecord(currentSyncCode, payload, idx);
           activeCloudEndpointIndex = idx;
           lastSyncedFingerprint = fp;
-          updateSyncStatusBadge(`☁️ 已同步至代號：${currentSyncCode}`);
+          updateSyncStatusBadge();
           return;
         } catch (err) {
           console.warn(`端點 ${idx} 推送失敗:`, err);
@@ -2969,6 +3100,8 @@ ${trkpts}
   </script>
 </body>
 </html>
+
+
 
 
 
