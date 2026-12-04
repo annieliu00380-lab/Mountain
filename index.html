@@ -293,6 +293,22 @@
         <span id="syncStatusBadge" class="text-[11px] px-2.5 py-1 rounded-full bg-white text-muted border border-borderTone font-medium">
           💻 僅本機儲存（未設定跨裝置代號）
         </span>
+        <div class="flex items-center gap-1.5 bg-white px-2 py-1 rounded-xl border border-borderTone">
+          <input
+            id="syncCodeInput"
+            type="text"
+            maxlength="40"
+            placeholder="自訂雲端代號（如 annie-2026）"
+            class="w-40 sm:w-48 px-2 py-1 text-xs text-forest bg-transparent focus:outline-none"
+          />
+          <button
+            type="button"
+            onclick="applySyncCodeAndPull()"
+            class="px-2.5 py-1 rounded-lg bg-forest hover:bg-forestDark text-white text-xs font-semibold transition shrink-0"
+          >
+            ☁️ 連線同步
+          </button>
+        </div>
         <button
           type="button"
           onclick="importPresetMountainGpx('yushan')"
@@ -2731,6 +2747,8 @@ ${trkpts}
   </script>
 </body>
 </html>
+
+
 
 
 
