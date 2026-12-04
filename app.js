@@ -1,6 +1,6 @@
 // app.js：畫面邏輯（地圖、山頭列表、紀念冊、表單、備份、同步代碼、登入按鈕）
 // 需先載入 data.js、core.js
-let draftGpx = null, draftPhotos = [], showUnlit = false, peakFilter = 'all';
+let dateTouched = false, draftGpx = null, draftPhotos = [], showUnlit = false, peakFilter = 'all';
 let map = null, peakLayer = null, trackLayer = null, pendingDeleteId = null;
 const recLayers = new Map();
 const $ = (id) => document.getElementById(id);
@@ -77,7 +77,9 @@ function handleGpxFileChange(ev) {
       draftGpx = p; $('clearGpxBtn').classList.remove('hidden');
       $('gpxSummaryBox').innerHTML = `已載入 <strong class="text-forest">${escapeHtml(f.name)}</strong>（${p.points.length} 點、約 <strong>${p.distanceKm} km</strong>、總爬升 <strong>${p.elevationGainM} m</strong>）`;
       const n = $('mountainNameInput'); if (!n.value.trim() && p.suggestedName) n.value = p.suggestedName;
-      showToast(`已解析 GPX 軌跡：${p.distanceKm} 公里`, 'success');
+      const di = $('hikeDateInput'); let dmsg = '';
+      if (p.startDate && !dateTouched) { di.value = p.startDate; dmsg = `，日期已帶入 ${p.startDate}`; }
+      showToast(`已解析 GPX 軌跡：${p.distanceKm} 公里${dmsg}`, 'success');
     } catch (err) { showToast(`GPX 匯入失敗：${err.message}`, 'error'); }
   };
   r.readAsText(f);
@@ -110,7 +112,7 @@ function renderDraftPhotos() {
   $('draftPhotosPreview').innerHTML = draftPhotos.map((p) => `<div class="relative aspect-square rounded-xl overflow-hidden border border-borderTone bg-warmBg"><img src="${p.url}" alt="${escapeHtml(p.name)}" class="w-full h-full object-cover" /></div>`).join('');
 }
 function clearDraftPhotos() { draftPhotos = []; $('photoFileInput').value = ''; $('clearPhotosBtn').classList.add('hidden'); renderDraftPhotos(); }
-function resetClimbForm() { $('climbRecordForm').reset(); $('hikeDateInput').value = localDateStr(); clearDraftGpx(); clearDraftPhotos(); }
+function resetClimbForm() { $('climbRecordForm').reset(); $('hikeDateInput').value = localDateStr(); dateTouched = false; clearDraftGpx(); clearDraftPhotos(); }
 
 function handleClimbFormSubmit() {
   try {
@@ -131,7 +133,8 @@ function handleClimbFormSubmit() {
     window.hikeRecords.unshift(rec);
     const ok = persist(`已儲存「${name}」至本機（共 ${visibleRecords().length} 筆）`);
     renderAll(); resetClimbForm(); focusRecord(rec.id, true);
-    if (ok) showToast(`已儲存並點亮「${name}」（${rec.category}）！`, 'success');
+    const kind = PEAK_NAMES.has(rec.matchedPeakName) ? `比對到收錄山頭：${rec.matchedPeakName}` : '自訂山頭';
+    if (ok) showToast(`已儲存並點亮「${name}」（${kind}）！`, 'success');
   } catch (e) { showToast(`儲存失敗：${e.message || '請檢查欄位內容'}`, 'error'); }
 }
 
@@ -175,10 +178,11 @@ function initMap() {
   if (map) { map.invalidateSize(); return true; }
   map = L.map('taiwanMap', { center: [23.75, 120.96], zoom: 7, scrollWheelZoom: true });
   localTaiwanLayer().addTo(map);
-  const main = L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', { subdomains: 'abcd', maxZoom: 19, attribution: '&copy; OpenStreetMap &copy; CARTO' });
-  const alt = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, attribution: 'Tiles &copy; Esri' });
-  let sw = false; main.on('tileerror', () => { if (!sw) { sw = true; map.removeLayer(main); alt.addTo(map); } });
-  main.addTo(map);
+  const topo = L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', { subdomains: 'abc', maxZoom: 17, attribution: '&copy; OpenStreetMap, SRTM | &copy; OpenTopoMap (CC-BY-SA)' });
+  const osm = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; OpenStreetMap contributors' });
+  let sw = false; topo.on('tileerror', () => { if (!sw) { sw = true; map.removeLayer(topo); osm.addTo(map); } });
+  topo.addTo(map);
+  L.control.layers({ '地形圖': topo, '街道圖': osm }, null, { position: 'topright' }).addTo(map);
   peakLayer = L.layerGroup().addTo(map); trackLayer = L.layerGroup().addTo(map);
   window.addEventListener('resize', () => setTimeout(() => map.invalidateSize(), 120));
   setTimeout(() => map.invalidateSize(), 150);
@@ -239,9 +243,9 @@ function focusRecord(id, open) {
 
 // ---------- 統計與紀念冊 ----------
 function renderStats() {
-  const rs = visibleRecords(), total = TAIWAN_PEAKS.length, lit = getLitPeakNamesSet().size;
-  $('statLitPeaks').textContent = lit; $('statTotalPeaks').textContent = `/ ${total} 座收錄山頭`;
-  $('statLitProgressBar').style.width = `${Math.round((lit / total) * 100)}%`;
+  const rs = visibleRecords(), total = TAIWAN_PEAKS.length, s = litSummary();
+  $('statLitPeaks').textContent = s.total; $('statTotalPeaks').textContent = `座（收錄 ${s.collected}/${total}、自訂 ${s.custom}）`;
+  $('statLitProgressBar').style.width = `${Math.round((s.collected / total) * 100)}%`;
   $('statTotalHikes').textContent = rs.length; $('journalCountBadge').textContent = rs.length;
   $('statTotalDistance').textContent = rs.reduce((s, r) => s + num(r.distanceKm), 0).toFixed(1);
   $('statTotalElevation').textContent = Math.round(rs.reduce((s, r) => s + num(r.elevationGainM), 0));
@@ -261,6 +265,7 @@ function renderJournal() {
       </div>
       <div class="pt-3 border-t border-borderTone flex items-center justify-between gap-2">
         <button type="button" data-action="map" data-id="${escapeHtml(r.id)}" class="px-3 py-1.5 rounded-xl bg-forest/10 hover:bg-forest/20 text-forest text-xs font-semibold transition">🗺️ 在地圖查看</button>
+        <select data-action="assign" data-id="${escapeHtml(r.id)}" class="max-w-[9rem] px-2 py-1.5 rounded-xl border border-borderTone bg-warmBg text-xs text-muted"><option value="">指定山頭…</option>${TAIWAN_PEAKS.map((p) => `<option value="${escapeHtml(p.name)}"${p.name === r.matchedPeakName ? ' selected' : ''}>${escapeHtml(p.name)}</option>`).join('')}</select>
         <button type="button" data-action="delete" data-id="${escapeHtml(r.id)}" class="px-3 py-1.5 rounded-xl text-xs font-medium text-red-600 hover:bg-red-50 transition">刪除</button>
       </div>
     </article>`).join('');
@@ -329,11 +334,20 @@ window.addEventListener('DOMContentLoaded', () => {
     loadJournalTitle();
     $('taiwanPeaksDatalist').innerHTML = TAIWAN_PEAKS.map((p) => `<option value="${escapeHtml(p.name)}"></option>`).join('');
     $('hikeDateInput').value = localDateStr();
+    $('hikeDateInput').addEventListener('input', () => { dateTouched = true; });
     $('peakChipsContainer').addEventListener('click', (e) => { const b = e.target.closest('button[data-lat]'); if (b) focusPeak(+b.dataset.lat, +b.dataset.lon, b.dataset.name); });
     $('journalCardsContainer').addEventListener('click', (e) => {
       const b = e.target.closest('button[data-action]'); if (!b) return;
       if (b.dataset.action === 'delete') askDelete(b.dataset.id);
       else { switchViewTab('map'); setTimeout(() => focusRecord(b.dataset.id, true), 120); }
+    });
+    $('journalCardsContainer').addEventListener('change', (e) => {
+      const sel = e.target.closest('select[data-action="assign"]'); if (!sel) return;
+      const r = window.hikeRecords.find((x) => x.id === sel.dataset.id); if (!r) return;
+      const p = TAIWAN_PEAKS.find((x) => x.name === sel.value);
+      if (p) Object.assign(r, { matchedPeakName: p.name, category: p.category, peakElevation: p.elevation, peakCoord: { lat: p.lat, lon: p.lon, ele: p.elevation }, peakLocked: true });
+      else { const m = matchPeak(r.mountainName, r.points); Object.assign(r, { matchedPeakName: m.matchedPeakName, peakLocked: false }); }
+      r.updatedAt = Date.now(); persist(`已更新「${r.mountainName}」的山頭`); renderAll();
     });
     loadRecordsFromStorage(); renderAll(); persist(); $('localSaveStatusHint').textContent = '💾 尚未儲存新變更（紀錄存於此裝置瀏覽器，登入後可跨裝置同步）';
   } catch (e) { console.error('初始化失敗', e); showToast('網頁初始化發生錯誤，請重新整理頁面', 'error'); }

@@ -54,7 +54,7 @@ function matchPeak(rawName, pts) {
         if (d < bestD) { bestD = d; best = peak; }
       }
     }
-    if (best && bestD <= 1.0) return peakResult(best);
+    if (best && bestD <= 2.0) return peakResult(best);
   }
   return { matchedPeakName: name || '未命名山頭', category: null, peakElevation: null, peakCoord: null };
 }
@@ -82,6 +82,7 @@ function sanitizeRecord(r) {
     peakCoord: pc, points: pts,
     updatedAt: num(r.updatedAt, 0),
     deleted: r.deleted === true,
+    peakLocked: r.peakLocked === true,
   };
   if (!rec.mountainName && !rec.deleted) return null;
   // 修正 10：山頭只在這裡決定一次，之後畫面只讀 matchedPeakName
@@ -91,6 +92,12 @@ function sanitizeRecord(r) {
     if (!rec.category) rec.category = m.category || '中級山';
     if (!rec.peakCoord) rec.peakCoord = m.peakCoord;
   }
+  // 舊紀錄重新比對一次（使用者手動指定過的不動）
+  if (!rec.deleted && !rec.peakLocked && !PEAK_NAMES.has(rec.matchedPeakName)) {
+    const m2 = matchPeak(rec.mountainName, rec.points);
+    if (PEAK_NAMES.has(m2.matchedPeakName)) { rec.matchedPeakName = m2.matchedPeakName; rec.category = m2.category; rec.peakElevation = m2.peakElevation; rec.peakCoord = m2.peakCoord; }
+  }
+  if (!rec.deleted && !rec.peakCoord && rec.points.length > 1) rec.peakCoord = farthestFromStart(rec.points);
   return rec;
 }
 
@@ -155,6 +162,9 @@ function parseGpxXml(xml) {
     all.push({ lat, lon, ele: Number.isFinite(ele) ? ele : null });
   }
   if (!all.length) throw new Error('GPX 檔案中找不到有效的座標點');
+  const tn = nodes[0].getElementsByTagName('time')[0] || doc.querySelector('metadata > time');
+  const t0 = tn ? new Date(tn.textContent.trim()) : null;
+  const startDate = t0 && !isNaN(t0) ? localDateStr(t0) : ''; // 出發時間轉成當地日期
 
   // 先用完整點位算統計，再抽樣供畫線與儲存
   let dist = 0, gain = 0, hi = null, lastEle = null;
@@ -173,8 +183,21 @@ function parseGpxXml(xml) {
   const nm = doc.querySelector('trk > name') || doc.querySelector('metadata > name');
   return {
     suggestedName: nm?.textContent?.trim() || '',
-    points, distanceKm: +dist.toFixed(2), elevationGainM: Math.round(gain),
-    // 沒有海拔資料時不假裝知道山頭位置
-    peakCoord: hi ? { lat: hi.lat, lon: hi.lon, ele: hi.ele } : null,
+    points, startDate, distanceKm: +dist.toFixed(2), elevationGainM: Math.round(gain),
+    // 沒有海拔資料時，以離登山口最遠的點當山頭位置（估計值）
+    peakCoord: hi ? { lat: hi.lat, lon: hi.lon, ele: hi.ele } : farthestFromStart(points),
   };
+}
+
+function farthestFromStart(pts) {
+  if (!pts || pts.length < 2) return null;
+  let best = pts[0], bd = -1;
+  for (const p of pts) { const d = haversineDistanceKm(pts[0].lat, pts[0].lon, p.lat, p.lon); if (d > bd) { bd = d; best = p; } }
+  return { lat: best.lat, lon: best.lon, ele: best.ele ?? null };
+}
+// 已點亮統計：收錄 + 自訂
+function litSummary() {
+  const names = new Set(visibleRecords().map((r) => r.matchedPeakName).filter(Boolean));
+  let c = 0; names.forEach((n) => { if (PEAK_NAMES.has(n)) c++; });
+  return { total: names.size, collected: c, custom: names.size - c };
 }
