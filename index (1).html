@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>安妮的爬山紀錄與台灣山頭點亮手札</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+  <script>
+    tailwind.config = {
+      theme: { extend: {
+        fontFamily: { sans: ['"Noto Sans TC"', 'Inter', 'system-ui', 'sans-serif'] },
+        colors: { forest: '#2F5D46', forestDark: '#1E3F2F', moss: '#6A8E73', warmBg: '#F6F4EF', cardBg: '#FFFFFF', ink: '#1F2924', muted: '#5C6B63', accentSun: '#D9822B', borderTone: '#E3DFD5' },
+        boxShadow: { soft: '0 10px 30px -12px rgba(31, 41, 36, 0.12)', card: '0 4px 18px -6px rgba(31, 41, 36, 0.08)' },
+      } },
+    };
+  </script>
+  <style>
+    html, body { background-color: #f6f4ef; color: #1f2924; }
+    /* 只留 body 一處，避免 html+body 同時設定造成 sticky 頂部列失效 */
+    body { overflow-x: clip; }
+    ::-webkit-scrollbar { width: 8px; height: 8px; }
+    ::-webkit-scrollbar-track { background: #efeae0; border-radius: 9999px; }
+    ::-webkit-scrollbar-thumb { background: #c5beb0; border-radius: 9999px; }
+    ::-webkit-scrollbar-thumb:hover { background: #a59d8d; }
+    #taiwanMap { width: 100%; height: 500px; min-height: 360px; border-radius: 1.25rem; z-index: 1; }
+    @media (max-width: 768px) { #taiwanMap { height: 380px; } }
+    .lit-peak-marker { display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 9999px; background: linear-gradient(135deg, #f59e0b, #d97706); color: #fff; font-size: 13px; font-weight: 700; border: 2.5px solid #fff; box-shadow: 0 0 0 4px rgba(245,158,11,.28), 0 4px 10px rgba(0,0,0,.25); transition: transform .2s ease; }
+    .lit-peak-marker:hover { transform: scale(1.15); }
+    .unlit-peak-marker { display: flex; align-items: center; justify-content: center; width: 18px; height: 18px; border-radius: 9999px; background: rgba(255,255,255,.9); color: #6b7280; font-size: 10px; border: 1.5px solid #9ca3af; box-shadow: 0 2px 6px rgba(0,0,0,.12); }
+    @keyframes fadeSlideUp { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: translateY(0); } }
+    .toast-enter { animation: fadeSlideUp .25s ease-out forwards; }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col bg-warmBg text-ink antialiased">
+  <header class="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-borderTone shadow-sm">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 py-3.5 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3 min-w-0">
+        <div class="w-11 h-11 rounded-2xl bg-forest text-white flex items-center justify-center text-xl shadow-soft shrink-0">🏔️</div>
+        <div class="min-w-0">
+          <div class="flex items-center gap-2 min-w-0">
+            <h1 id="journalTitleHeading" onclick="editJournalTitle()" title="點擊可修改手札抬頭" class="text-lg sm:text-xl font-bold text-ink truncate cursor-pointer hover:text-forest transition">安妮的爬山紀錄與台灣山頭點亮手札</h1>
+            <button type="button" onclick="editJournalTitle()" title="修改手札抬頭" class="px-2 py-0.5 rounded-lg border border-borderTone bg-warmBg hover:bg-stone-200/70 text-[11px] font-medium text-muted hover:text-ink shrink-0 transition">✏️ 改名</button>
+          </div>
+          <div id="journalTitleEditorRow" class="hidden items-center gap-1.5 mt-0.5">
+            <input id="journalTitleInput" type="text" maxlength="40" onkeydown="handleJournalTitleKeydown(event)" placeholder="輸入新的手札抬頭..." class="px-2.5 py-1 rounded-lg border border-forest bg-white text-sm font-semibold text-ink focus:outline-none focus:ring-2 focus:ring-forest/30 w-52 sm:w-72" />
+            <button type="button" onclick="saveJournalTitle()" class="px-2.5 py-1 rounded-lg bg-forest hover:bg-forestDark text-white text-xs font-semibold transition">儲存</button>
+            <button type="button" onclick="cancelEditJournalTitle()" class="px-2 py-1 rounded-lg border border-borderTone bg-warmBg hover:bg-stone-200/70 text-xs text-muted transition">取消</button>
+          </div>
+          <p class="text-xs text-muted truncate"><span id="authLabel">未登入（僅本機儲存）</span> · <span id="cloudStatus">雲端同步載入中…</span></p>
+        </div>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <button id="authBtn" type="button" onclick="toggleAuth()" class="px-3.5 py-2 rounded-xl bg-white hover:bg-stone-100 text-forest border border-forest/40 text-xs sm:text-sm font-semibold transition">🔐 Google 登入同步</button>
+        <button type="button" onclick="exportBackupJson()" class="px-3.5 py-2 rounded-xl bg-forest hover:bg-forestDark text-white text-xs sm:text-sm font-medium shadow-sm transition flex items-center gap-1.5"><span>⬇️</span><span>匯出備份</span></button>
+        <label for="importBackupFileInput" class="px-3.5 py-2 rounded-xl bg-white hover:bg-stone-100 text-ink border border-borderTone text-xs sm:text-sm font-medium cursor-pointer transition flex items-center gap-1.5"><span>⬆️</span><span>還原備份</span></label>
+        <input id="importBackupFileInput" type="file" accept=".json,application/json" class="hidden" onchange="handleImportBackupFile(event)" />
+        <button type="button" onclick="copySyncTransferCode()" class="px-3.5 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 text-xs sm:text-sm font-medium transition flex items-center gap-1.5"><span>📋</span><span>複製代碼</span></button>
+        <button type="button" onclick="openPasteSyncModal()" class="px-3.5 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 text-xs sm:text-sm font-medium transition flex items-center gap-1.5"><span>📥</span><span>貼上代碼</span></button>
+      </div>
+    </div>
+  </header>
+
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 space-y-6">
+    <section aria-label="登山統計摘要" class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+      <div class="bg-white rounded-3xl p-4 sm:p-5 border border-borderTone shadow-card">
+        <div class="text-xs font-medium text-muted">已點亮台灣山頭</div>
+        <div class="mt-1.5 flex items-baseline gap-2"><span id="statLitPeaks" class="text-2xl sm:text-3xl font-bold text-accentSun">0</span><span id="statTotalPeaks" class="text-xs sm:text-sm text-muted">/ 42 座收錄山頭</span></div>
+        <div class="mt-2 w-full h-2 rounded-full bg-amber-100 overflow-hidden"><div id="statLitProgressBar" class="h-full bg-accentSun rounded-full transition-all duration-300" style="width: 0%"></div></div>
+      </div>
+      <div class="bg-white rounded-3xl p-4 sm:p-5 border border-borderTone shadow-card">
+        <div class="text-xs font-medium text-muted">累計爬山紀錄</div>
+        <div class="mt-1.5 flex items-baseline gap-2"><span id="statTotalHikes" class="text-2xl sm:text-3xl font-bold text-forest">0</span><span class="text-xs sm:text-sm text-muted">趟行程</span></div>
+        <div id="statStorageStatus" class="mt-2 text-xs text-moss truncate">本機瀏覽器儲存中</div>
+      </div>
+      <div class="bg-white rounded-3xl p-4 sm:p-5 border border-borderTone shadow-card">
+        <div class="text-xs font-medium text-muted">累計 GPX 里程</div>
+        <div class="mt-1.5 flex items-baseline gap-2"><span id="statTotalDistance" class="text-2xl sm:text-3xl font-bold text-ink">0.0</span><span class="text-xs sm:text-sm text-muted">公里</span></div>
+        <div class="mt-2 text-xs text-muted truncate">自動加總含軌跡之行程</div>
+      </div>
+      <div class="bg-white rounded-3xl p-4 sm:p-5 border border-borderTone shadow-card">
+        <div class="text-xs font-medium text-muted">累計爬升高度</div>
+        <div class="mt-1.5 flex items-baseline gap-2"><span id="statTotalElevation" class="text-2xl sm:text-3xl font-bold text-ink">0</span><span class="text-xs sm:text-sm text-muted">公尺</span></div>
+        <div class="mt-2 text-xs text-muted truncate">依 GPX 高度資料計算</div>
+      </div>
+    </section>
+
+    <section class="flex flex-wrap items-center justify-between gap-3">
+      <div class="inline-flex p-1.5 rounded-2xl bg-white border border-borderTone shadow-sm">
+        <button id="tabBtnMap" type="button" onclick="switchViewTab('map')" class="px-4 py-2 rounded-xl text-sm font-semibold bg-forest text-white transition">🗺️ 山頭地圖與軌跡</button>
+        <button id="tabBtnJournal" type="button" onclick="switchViewTab('journal')" class="px-4 py-2 rounded-xl text-sm font-semibold text-muted hover:text-ink transition">📖 登山紀念冊（<span id="journalCountBadge">0</span>）</button>
+      </div>
+      <div class="text-xs text-muted bg-white/80 px-3.5 py-2 rounded-2xl border border-borderTone">💡 登入 Google 後，手機與電腦的紀錄會自動同步（照片僅存本機）；也可用「匯出備份」存到雲端硬碟。</div>
+    </section>
+
+    <div id="mapViewSection" class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+      <div class="lg:col-span-7 space-y-5">
+        <section class="bg-white rounded-3xl p-4 sm:p-5 border border-borderTone shadow-card space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 class="text-base sm:text-lg font-bold text-ink">台灣山頭點亮地圖</h2>
+              <p class="text-xs text-muted">金色標記代表已點亮山頭；點擊標記或軌跡可查看行程資訊</p>
+            </div>
+            <div class="flex items-center gap-2">
+              <button type="button" onclick="resetMapCamera()" class="px-3 py-1.5 rounded-xl border border-borderTone bg-warmBg hover:bg-stone-200/70 text-xs font-medium text-ink transition">重設台灣視野</button>
+              <button type="button" onclick="toggleAllPeaksLayer()" id="toggleUnlitPeaksBtn" class="px-3 py-1.5 rounded-xl border border-borderTone bg-white hover:bg-stone-100 text-xs font-medium text-muted transition">顯示未點亮山頭</button>
+            </div>
+          </div>
+          <div id="taiwanMap"></div>
+          <div class="flex flex-wrap items-center justify-between gap-3 pt-1 text-xs text-muted">
+            <div class="flex flex-wrap items-center gap-4">
+              <span class="inline-flex items-center gap-1.5"><span class="w-3.5 h-3.5 rounded-full bg-amber-500 inline-block border border-white shadow"></span>已點亮山頭</span>
+              <span class="inline-flex items-center gap-1.5"><span class="w-3 h-3 rounded-full bg-gray-200 inline-block border border-gray-400"></span>未點亮山頭</span>
+              <span class="inline-flex items-center gap-1.5"><span class="w-5 h-1 rounded-full bg-forest inline-block"></span>GPX 登山軌跡</span>
+            </div>
+            <span id="selectedMapFocusLabel" class="font-medium text-forest">目前檢視：全台灣</span>
+          </div>
+        </section>
+        <section class="bg-white rounded-3xl p-4 sm:p-5 border border-borderTone shadow-card space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h3 class="text-sm sm:text-base font-bold text-ink">台灣山頭收錄列表（百岳／小百岳／中級山）</h3>
+            <div class="flex items-center gap-1.5">
+              <button type="button" data-peak-filter="all" onclick="setPeakFilter('all')" class="peak-filter-btn px-2.5 py-1 rounded-lg text-xs font-medium bg-forest text-white">全部</button>
+              <button type="button" data-peak-filter="lit" onclick="setPeakFilter('lit')" class="peak-filter-btn px-2.5 py-1 rounded-lg text-xs font-medium bg-warmBg text-muted hover:text-ink">已點亮</button>
+              <button type="button" data-peak-filter="unlit" onclick="setPeakFilter('unlit')" class="peak-filter-btn px-2.5 py-1 rounded-lg text-xs font-medium bg-warmBg text-muted hover:text-ink">未點亮</button>
+            </div>
+          </div>
+          <div id="peakChipsContainer" class="flex flex-wrap gap-2 max-h-48 overflow-y-auto pr-1"></div>
+        </section>
+      </div>
+
+      <div class="lg:col-span-5">
+        <section class="bg-white rounded-3xl p-4 sm:p-6 border border-borderTone shadow-card">
+          <div class="mb-4">
+            <h2 class="text-base sm:text-lg font-bold text-ink">新增爬山紀錄 / 匯入 GPX</h2>
+            <p class="text-xs text-muted mt-0.5">填寫山岳名稱或匯入 GPX 軌跡檔，儲存後會立刻寫入此裝置本機並點亮山頭（登入後自動同步）</p>
+          </div>
+          <form id="climbRecordForm" onsubmit="event.preventDefault(); handleClimbFormSubmit();" class="space-y-4">
+            <div>
+              <label for="mountainNameInput" class="block text-xs font-semibold text-ink mb-1.5">山岳名稱 <span class="text-red-600">*</span></label>
+              <input id="mountainNameInput" type="text" list="taiwanPeaksDatalist" placeholder="例如：玉山主峰、合歡北峰、大屯山、七星山..." class="w-full px-3.5 py-2.5 rounded-2xl border border-borderTone bg-warmBg/60 focus:bg-white focus:outline-none focus:ring-2 focus:ring-forest/30 text-sm" required />
+              <datalist id="taiwanPeaksDatalist"></datalist>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              <div>
+                <label for="hikeDateInput" class="block text-xs font-semibold text-ink mb-1.5">攀登日期</label>
+                <input id="hikeDateInput" type="date" class="w-full px-3.5 py-2.5 rounded-2xl border border-borderTone bg-warmBg/60 focus:bg-white focus:outline-none focus:ring-2 focus:ring-forest/30 text-sm" />
+              </div>
+              <div>
+                <label for="mountainCategorySelect" class="block text-xs font-semibold text-ink mb-1.5">山岳分類</label>
+                <select id="mountainCategorySelect" class="w-full px-3.5 py-2.5 rounded-2xl border border-borderTone bg-warmBg/60 focus:bg-white focus:outline-none focus:ring-2 focus:ring-forest/30 text-sm">
+                  <option value="百岳">百岳</option><option value="小百岳">小百岳</option><option value="中級山" selected>中級山</option><option value="郊山步道">郊山步道</option>
+                </select>
+              </div>
+            </div>
+            <div>
+              <label for="companionsInput" class="block text-xs font-semibold text-ink mb-1.5">同行夥伴</label>
+              <input id="companionsInput" type="text" placeholder="例如：阿明、小華、獨攀" class="w-full px-3.5 py-2.5 rounded-2xl border border-borderTone bg-warmBg/60 focus:bg-white focus:outline-none focus:ring-2 focus:ring-forest/30 text-sm" />
+            </div>
+            <div class="p-3.5 rounded-2xl bg-warmBg/80 border border-borderTone space-y-2.5">
+              <div class="flex items-center justify-between"><span class="text-xs font-semibold text-ink">自訂山頭座標（選填）</span><span class="text-[11px] text-muted">收錄山頭與 GPX 會自動帶入</span></div>
+              <div class="grid grid-cols-2 gap-2.5">
+                <input id="manualLatInput" type="number" step="any" placeholder="緯度，例如 23.4700" class="w-full px-3 py-2 rounded-xl border border-borderTone bg-white text-xs focus:outline-none focus:ring-2 focus:ring-forest/30" />
+                <input id="manualLonInput" type="number" step="any" placeholder="經度，例如 120.9573" class="w-full px-3 py-2 rounded-xl border border-borderTone bg-white text-xs focus:outline-none focus:ring-2 focus:ring-forest/30" />
+              </div>
+            </div>
+            <div class="p-3.5 rounded-2xl border border-dashed border-moss/70 bg-emerald-50/40 space-y-2">
+              <div class="flex items-center justify-between gap-2">
+                <label for="gpxFileInput" class="text-xs font-semibold text-forest cursor-pointer">📍 匯入 GPX 軌跡檔（.gpx）</label>
+                <button type="button" onclick="clearDraftGpx()" id="clearGpxBtn" class="hidden text-xs text-red-600 hover:underline">清除軌跡</button>
+              </div>
+              <input id="gpxFileInput" type="file" accept=".gpx,application/gpx+xml,text/xml" onchange="handleGpxFileChange(event)" class="block w-full text-xs text-muted file:mr-3 file:py-1.5 file:px-3 file:rounded-xl file:border-0 file:text-xs file:font-semibold file:bg-forest file:text-white hover:file:bg-forestDark cursor-pointer" />
+              <div id="gpxSummaryBox" class="text-xs text-muted">尚未匯入 GPX 軌跡；若不匯入也可直接填寫山岳名稱點亮山頭。</div>
+            </div>
+            <div class="space-y-2">
+              <div class="flex items-center justify-between">
+                <label for="photoFileInput" class="text-xs font-semibold text-ink">📷 登山紀念照（最多 3 張，自動縮圖，僅存本機）</label>
+                <button type="button" onclick="clearDraftPhotos()" id="clearPhotosBtn" class="hidden text-xs text-red-600 hover:underline">清除照片</button>
+              </div>
+              <input id="photoFileInput" type="file" accept="image/*" multiple onchange="handlePhotoFilesChange(event)" class="block w-full text-xs text-muted file:mr-3 file:py-1.5 file:px-3 file:rounded-xl file:border-0 file:text-xs file:font-semibold file:bg-warmBg file:text-ink file:border file:border-borderTone hover:file:bg-stone-200 cursor-pointer" />
+              <div id="draftPhotosPreview" class="grid grid-cols-3 gap-2"></div>
+            </div>
+            <div>
+              <label for="notesInput" class="block text-xs font-semibold text-ink mb-1.5">登山心得與筆記</label>
+              <textarea id="notesInput" rows="3" placeholder="記錄天氣、展望、路線狀況或印象深刻的瞬間..." class="w-full px-3.5 py-2.5 rounded-2xl border border-borderTone bg-warmBg/60 focus:bg-white focus:outline-none focus:ring-2 focus:ring-forest/30 text-sm"></textarea>
+            </div>
+            <div class="pt-2 space-y-2.5">
+              <div id="localSaveStatusHint" class="text-xs font-medium text-forest bg-emerald-50 border border-emerald-200/80 px-3.5 py-2 rounded-xl">💾 尚未儲存新變更（所有紀錄皆存於此裝置瀏覽器本機）</div>
+              <div class="flex flex-col sm:flex-row items-stretch sm:items-center justify-end gap-2.5">
+                <button type="button" onclick="resetClimbForm()" class="px-4 py-2.5 rounded-2xl border border-borderTone bg-warmBg hover:bg-stone-200/70 text-sm font-medium text-muted transition">重設表單</button>
+                <button id="saveClimbRecordBtn" type="submit" class="px-5 py-2.5 rounded-2xl bg-forest hover:bg-forestDark text-white text-sm font-semibold shadow-soft transition">✨ 儲存至本機並點亮山頭</button>
+              </div>
+            </div>
+          </form>
+        </section>
+      </div>
+    </div>
+
+    <section id="journalViewSection" class="hidden space-y-5">
+      <div class="bg-white rounded-3xl p-4 sm:p-5 border border-borderTone shadow-card flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 class="text-base sm:text-lg font-bold text-ink">登山紀念冊</h2>
+          <p class="text-xs text-muted">瀏覽所有已儲存的爬山紀錄、軌跡數據與照片，也可快速定位到地圖或刪除紀錄</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <input id="journalSearchInput" type="text" oninput="renderJournalCards()" placeholder="搜尋山岳、夥伴或心得..." class="px-3.5 py-2 rounded-xl border border-borderTone bg-warmBg/60 text-xs sm:text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-forest/30" />
+          <button type="button" onclick="copySyncTransferCode()" class="px-3 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 text-xs font-medium transition">📋 複製同步代碼</button>
+          <button type="button" onclick="openPasteSyncModal()" class="px-3 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 text-xs font-medium transition">📥 貼上同步代碼</button>
+        </div>
+      </div>
+      <div id="journalCardsContainer" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5"></div>
+    </section>
+  </main>
+
+  <div id="pasteSyncModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/45 p-4" role="dialog" aria-modal="true" aria-labelledby="pasteSyncModalTitle">
+    <div class="bg-white rounded-3xl max-w-xl w-full p-5 sm:p-6 border border-borderTone shadow-xl space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 id="pasteSyncModalTitle" class="text-base sm:text-lg font-bold text-ink">📥 貼上同步代碼並合併紀錄</h3>
+        <button type="button" onclick="closePasteSyncModal()" class="w-8 h-8 rounded-full hover:bg-stone-100 flex items-center justify-center text-muted" aria-label="關閉視窗">✕</button>
+      </div>
+      <p class="text-xs text-muted leading-relaxed">將另一台裝置複製的同步代碼貼在下方，系統會自動比對並合併爬山紀錄（以較新的內容為準，不會覆蓋其他山頭的紀錄）。</p>
+      <textarea id="syncTransferCodeTextarea" rows="6" placeholder="請貼上同步代碼..." class="w-full p-3.5 rounded-2xl border border-borderTone bg-warmBg/70 focus:bg-white focus:outline-none focus:ring-2 focus:ring-forest/30 text-xs font-mono"></textarea>
+      <div class="flex items-center justify-end gap-2.5">
+        <button type="button" onclick="closePasteSyncModal()" class="px-4 py-2 rounded-xl border border-borderTone text-xs sm:text-sm font-medium text-muted hover:bg-stone-100">取消</button>
+        <button type="button" onclick="applyPastedSyncCode()" class="px-5 py-2 rounded-xl bg-forest hover:bg-forestDark text-white text-xs sm:text-sm font-semibold">合併至本機</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="confirmDeleteModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/45 p-4" role="dialog" aria-modal="true">
+    <div class="bg-white rounded-3xl max-w-sm w-full p-5 sm:p-6 border border-borderTone shadow-xl space-y-4">
+      <h3 class="text-base font-bold text-ink">🗑️ 刪除這筆紀錄？</h3>
+      <p id="confirmDeleteText" class="text-xs text-muted leading-relaxed"></p>
+      <div class="flex items-center justify-end gap-2.5">
+        <button type="button" onclick="closeDeleteModal()" class="px-4 py-2 rounded-xl border border-borderTone text-xs sm:text-sm font-medium text-muted hover:bg-stone-100">取消</button>
+        <button type="button" onclick="confirmDelete()" class="px-5 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs sm:text-sm font-semibold">確定刪除</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toastContainer" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 max-w-sm pointer-events-none"></div>
+
+  <!-- 載入順序：資料 → 核心 → 畫面 → 雲端同步（module） -->
+  <script src="data.js"></script>
+  <script src="core.js"></script>
+  <script src="app.js"></script>
+  <script type="module" src="sync.js"></script>
+</body>
+</html>
