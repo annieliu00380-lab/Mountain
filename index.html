@@ -11,36 +11,35 @@
   <link
     href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;700&display=swap"
     rel="stylesheet"
-    // 台灣主要山岳座標參考表（含百岳與常見中級山/郊山，用於名稱自動匹配與山頭點亮定位）
-    const TAIWAN_PEAK_COORDS = {
-      '玉山主峰': { lat: 23.4700, lon: 120.9573, ele: 3952, category: '百岳' },
-      '玉山北峰': { lat: 23.4875, lon: 120.9597, ele: 3858, category: '百岳' },
-      '玉山前峰': { lat: 23.4870, lon: 120.9355, ele: 3239, category: '百岳' },
-      '雪山主峰': { lat: 24.3833, lon: 121.2314, ele: 3886, category: '百岳' },
-      '雪山東峰': { lat: 24.3958, lon: 121.2672, ele: 3201, category: '百岳' },
-      '合歡主峰': { lat: 24.1419, lon: 121.2725, ele: 3417, category: '百岳' },
-      '合歡北峰': { lat: 24.1819, lon: 121.2836, ele: 3422, category: '百岳' },
-      '合歡東峰': { lat: 24.1436, lon: 121.2817, ele: 3421, category: '百岳' },
-      '南湖大山': { lat: 24.3642, lon: 121.4419, ele: 3742, category: '百岳' },
-      '中央尖山': { lat: 24.3422, lon: 121.4714, ele: 3705, category: '百岳' },
-      '奇萊主峰': { lat: 24.1097, lon: 121.3317, ele: 3560, category: '百岳' },
-      '奇萊北峰': { lat: 24.1228, lon: 121.3328, ele: 3607, category: '百岳' },
-      '北大武山': { lat: 22.6258, lon: 120.7636, ele: 3092, category: '百岳' },
-      '嘉明湖': { lat: 23.2939, lon: 121.0222, ele: 3310, category: '百岳' },
-      '向陽山': { lat: 23.2850, lon: 121.0053, ele: 3603, category: '百岳' },
-      '大霸尖山': { lat: 24.4581, lon: 121.2603, ele: 3492, category: '百岳' },
-      '阿里山': { lat: 23.5100, lon: 120.8003, ele: 2216, category: '中級山' },
-      '七星山主峰': { lat: 25.1704, lon: 121.5535, ele: 1120, category: '中級山' },
-      '大屯山主峰': { lat: 25.1753, lon: 121.5206, ele: 1092, category: '中級山' },
-      '陽明山': { lat: 25.1704, lon: 121.5535, ele: 1120, category: '中級山' },
-      '鳶嘴山': { lat: 24.2539, lon: 120.9464, ele: 2180, category: '中級山' },
-      '稍來山': { lat: 24.2625, lon: 120.9606, ele: 2307, category: '中級山' },
-      '加里山': { lat: 24.4525, lon: 121.0158, ele: 2220, category: '中級山' },
-      '大凍山': { lat: 23.3372, lon: 120.5008, ele: 1241, category: '中級山' },
-      '關仔嶺大凍山': { lat: 23.3372, lon: 120.5008, ele: 1241, category: '中級山' },
-      '北大屯山': { lat: 25.1847, lon: 121.5314, ele: 890, category: '郊山' },
-      '向天山': { lat: 25.1914, lon: 121.5122, ele: 949, category: '郊山' },
-      '皇帝殿': { lat: 24.9806, lon: 121.6378, ele: 593, category: '郊山' },
+  />
+
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    // 配置山林手札色彩、字型與圓角陰影設計權杖
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"Noto Sans TC"', 'Inter', 'system-ui', 'sans-serif'],
+          },
+          colors: {
+            forest: '#1E3F20',
+            forestDark: '#142B15',
+            moss: '#4A7C59',
+            warmBg: '#F6F3EC',
+            cardBg: '#FFFDF9',
+            ink: '#1F2924',
+            muted: '#647067',
+            borderTone: '#E3DDD0',
+            amberGlow: '#F59E0B',
+            amberSoft: '#FEF3C7',
+          },
+          boxShadow: {
+            soft: '0 8px 24px rgba(30, 63, 32, 0.06)',
+          },
+        },
+      },
     };
   </script>
 
@@ -612,31 +611,6 @@
           <p class="text-[11px] text-muted">
             💡 爬中級山或非百岳時，若未上傳 GPX，可直接填寫內建中級山名（如七星山主峰、加里山、鳶嘴山），或自行填入經緯度即可在地圖點亮打卡！
           </p>
-        </div>
-
-          <div class="space-y-1.5">
-            <label for="hikeDateInput" class="block text-sm font-semibold text-forest">
-              3. 爬山日期 <span class="text-red-600">*</span>
-            </label>
-            <input
-              id="hikeDateInput"
-              type="date"
-              required
-              class="w-full px-3.5 py-2.5 rounded-xl border border-borderTone bg-white text-sm focus:outline-none focus:ring-2 focus:ring-moss"
-            />
-          </div>
-
-          <div class="space-y-1.5">
-            <label for="companionsInput" class="block text-sm font-semibold text-forest">
-              4. 同行夥伴
-            </label>
-            <input
-              id="companionsInput"
-              type="text"
-              placeholder="例如：Annie、阿哲、小涵"
-              class="w-full px-3.5 py-2.5 rounded-xl border border-borderTone bg-white text-sm focus:outline-none focus:ring-2 focus:ring-moss"
-            />
-          </div>
         </div>
 
         <!-- 心得筆記 -->
