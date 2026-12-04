@@ -1,4 +1,836 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Annie's Mountain Climb｜台灣爬山紀念 App</title>
 
+  <!-- Google Fonts: Noto Sans TC + Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;700&display=swap"
+    rel="stylesheet"
+  />
+
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"Noto Sans TC"', 'Inter', 'system-ui', 'sans-serif'],
+          },
+          colors: {
+            forest: '#1E3F20',
+            forestDark: '#142B15',
+            moss: '#4A7C59',
+            warmBg: '#F6F3EC',
+            cardBg: '#FFFDF9',
+            ink: '#1F2924',
+            muted: '#647067',
+            borderTone: '#E3DDD0',
+            amberGlow: '#F59E0B',
+            amberSoft: '#FEF3C7',
+          },
+          boxShadow: {
+            soft: '0 8px 24px rgba(30, 63, 32, 0.06)',
+          },
+        },
+      },
+    };
+  </script>
+
+  <!-- Leaflet CSS -->
+  <link
+    rel="stylesheet"
+    href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    crossorigin=""
+  />
+
+  <style>
+    html,
+    body {
+      background-color: #F6F3EC;
+      color: #1F2924;
+      overflow-x: hidden;
+    }
+
+    #taiwanMap {
+      width: 100%;
+      height: 360px;
+      z-index: 1;
+      background: linear-gradient(180deg, #E7F0EE 0%, #D9E6E3 100%);
+    }
+
+    @media (min-width: 768px) {
+      #taiwanMap {
+        height: 460px;
+      }
+    }
+
+    .leaflet-container {
+      font-family: "Noto Sans TC", Inter, system-ui, sans-serif;
+      background: #E4EFEA;
+    }
+
+    @keyframes peakPulse {
+      0% {
+        transform: translate(-50%, -50%) scale(0.75);
+        opacity: 0.9;
+      }
+      70% {
+        transform: translate(-50%, -50%) scale(2.15);
+        opacity: 0;
+      }
+      100% {
+        transform: translate(-50%, -50%) scale(2.15);
+        opacity: 0;
+      }
+    }
+
+    .peak-beacon-wrapper {
+      position: relative;
+      width: 28px;
+      height: 28px;
+    }
+
+    .peak-beacon-ring {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: 22px;
+      height: 22px;
+      border-radius: 9999px;
+      background: rgba(245, 158, 11, 0.45);
+      border: 1.5px solid rgba(251, 191, 36, 0.95);
+      animation: peakPulse 2.3s infinite ease-out;
+      pointer-events: none;
+    }
+
+    .peak-beacon-core {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: 13px;
+      height: 13px;
+      transform: translate(-50%, -50%);
+      border-radius: 9999px;
+      background: radial-gradient(circle at 35% 35%, #FFFBEB 0%, #FBBF24 45%, #D97706 100%);
+      border: 2px solid #FFFFFF;
+      box-shadow: 0 0 12px rgba(245, 158, 11, 0.95), 0 0 24px rgba(251, 191, 36, 0.75);
+      cursor: pointer;
+    }
+
+    .leaflet-tooltip.lit-peak-label {
+      background: rgba(20, 43, 21, 0.92);
+      color: #FFFDF9;
+      border: 1px solid rgba(251, 191, 36, 0.85);
+      border-radius: 9999px;
+      padding: 2px 8px;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
+      white-space: nowrap;
+      pointer-events: none;
+    }
+
+    .leaflet-tooltip.lit-peak-label::before {
+      display: none;
+    }
+
+    .mobile-frame-active {
+      max-width: 430px !important;
+      margin-left: auto !important;
+      margin-right: auto !important;
+      border-left: 1px solid #E3DDD0;
+      border-right: 1px solid #E3DDD0;
+      box-shadow: 0 18px 45px rgba(20, 43, 21, 0.14);
+    }
+
+    .safe-bottom-pad {
+      padding-bottom: calc(5.5rem + env(safe-area-inset-bottom, 0px));
+    }
+
+    ::-webkit-scrollbar {
+      width: 7px;
+      height: 7px;
+    }
+
+    ::-webkit-scrollbar-thumb {
+      background: #C9C2B3;
+      border-radius: 9999px;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col text-ink">
+  <!-- 頂部導覽列 -->
+  <header class="sticky top-0 z-30 bg-cardBg/95 backdrop-blur border-b border-borderTone">
+    <div id="headerInner" class="max-w-6xl mx-auto px-3 sm:px-6 py-3 flex items-center justify-between gap-2 transition-all">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <div class="w-10 h-10 rounded-2xl bg-forest text-amber-200 flex items-center justify-center shadow-soft shrink-0 text-lg">
+          ⛰️
+        </div>
+        <div class="min-w-0">
+          <div class="flex items-center gap-1.5">
+            <h1 id="appCustomTitle" class="text-base sm:text-xl font-bold text-forest truncate">
+              Annie's Mountain Climb
+            </h1>
+            <button
+              type="button"
+              onclick="openTitleEditor()"
+              class="px-2 py-0.5 rounded-lg bg-warmBg hover:bg-amberSoft border border-borderTone text-[11px] font-medium text-forest shrink-0 transition"
+              title="編輯主標題"
+            >
+              改名
+            </button>
+          </div>
+          <p class="text-[11px] sm:text-xs text-muted truncate">
+            台灣爬山紀念手札・GPX 軌跡與山頭點亮
+          </p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
+        <nav class="hidden md:flex items-center gap-1 bg-warmBg p-1 rounded-2xl border border-borderTone">
+          <button
+            type="button"
+            data-tab="map"
+            onclick="switchTab('map')"
+            class="tab-btn px-3.5 py-2 rounded-xl text-sm font-medium transition"
+          >
+            🗺️ 台灣點亮地圖
+          </button>
+          <button
+            type="button"
+            data-tab="upload"
+            onclick="switchTab('upload')"
+            class="tab-btn px-3.5 py-2 rounded-xl text-sm font-medium transition"
+          >
+            📤 新增 / 匯入 GPX
+          </button>
+          <button
+            type="button"
+            data-tab="journal"
+            onclick="switchTab('journal')"
+            class="tab-btn px-3.5 py-2 rounded-xl text-sm font-medium transition"
+          >
+            📖 登山紀念冊
+          </button>
+        </nav>
+
+        <button
+          id="mobilePreviewToggleBtn"
+          type="button"
+          onclick="toggleMobilePreviewMode()"
+          class="px-2.5 sm:px-3 py-2 rounded-xl bg-warmBg hover:bg-amberSoft border border-borderTone text-xs font-semibold text-forest transition"
+          title="切換手機版寬度預覽"
+        >
+          📱 手機畫面
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- 主內容區 -->
+  <main id="mainContainer" class="flex-1 w-full max-w-6xl mx-auto px-3 sm:px-6 pt-4 sm:pt-6 safe-bottom-pad transition-all">
+    <!-- 統計摘要列 -->
+    <section aria-label="爬山統計摘要" class="grid grid-cols-2 lg:grid-cols-5 gap-3 sm:gap-4 mb-5">
+      <div class="bg-cardBg rounded-2xl p-3.5 sm:p-4 border border-borderTone shadow-soft">
+        <div class="text-xs text-muted">累計爬山次數</div>
+        <div class="mt-1 flex items-baseline gap-1.5">
+          <span id="statClimbCount" class="text-2xl sm:text-3xl font-bold text-forest">0</span>
+          <span class="text-xs text-muted">次行程</span>
+        </div>
+      </div>
+
+      <div class="bg-cardBg rounded-2xl p-3.5 sm:p-4 border border-borderTone shadow-soft">
+        <div class="text-xs text-muted">最近單次距離</div>
+        <div class="mt-1 flex items-baseline gap-1.5">
+          <span id="statLatestDistance" class="text-2xl sm:text-3xl font-bold text-forest">0.00</span>
+          <span class="text-xs text-muted">公里 (km)</span>
+        </div>
+      </div>
+
+      <div class="bg-cardBg rounded-2xl p-3.5 sm:p-4 border border-borderTone shadow-soft">
+        <div class="text-xs text-muted">累計軌跡總距離</div>
+        <div class="mt-1 flex items-baseline gap-1.5">
+          <span id="statTotalDistance" class="text-2xl sm:text-3xl font-bold text-forest">0.0</span>
+          <span class="text-xs text-muted">公里 (km)</span>
+        </div>
+      </div>
+
+      <div class="bg-cardBg rounded-2xl p-3.5 sm:p-4 border border-borderTone shadow-soft">
+        <div class="text-xs text-muted">最近單次爬升高度</div>
+        <div class="mt-1 flex items-baseline gap-1.5">
+          <span id="statLatestElevation" class="text-2xl sm:text-3xl font-bold text-moss">0</span>
+          <span class="text-xs text-muted">公尺 (m)</span>
+        </div>
+      </div>
+
+      <div class="col-span-2 lg:col-span-1 bg-cardBg rounded-2xl p-3.5 sm:p-4 border border-borderTone shadow-soft">
+        <div class="text-xs text-muted">已點亮台灣山頭</div>
+        <div class="mt-1 flex items-baseline gap-1.5">
+          <span id="statLitPeaks" class="text-2xl sm:text-3xl font-bold text-amber-600">0</span>
+          <span class="text-xs text-muted">座山頭</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- 分頁 1：台灣點亮地圖 -->
+    <section id="view-map" class="tab-view space-y-5">
+      <div class="bg-cardBg rounded-3xl p-4 sm:p-5 border border-borderTone shadow-soft space-y-4">
+        <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+          <div>
+            <h2 class="text-lg sm:text-xl font-bold text-forest flex items-center gap-2">
+              <span>✨ 台灣地圖點亮總覽</span>
+            </h2>
+            <p class="text-xs sm:text-sm text-muted mt-0.5">
+              匯入 GPX 軌跡後，走過的路線與山頭會在台灣地圖上發光並標註山名；目前為空白起點，等你匯入第一筆紀錄。
+            </p>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2">
+            <span id="syncStatusBadge" class="text-[11px] px-2.5 py-1 rounded-full bg-white text-muted border border-borderTone font-medium">
+              💻 僅本機儲存（未設定跨裝置代號）
+            </span>
+            <div class="flex items-center gap-1.5 bg-white px-2 py-1 rounded-xl border border-borderTone">
+              <input
+                id="syncCodeInput"
+                type="text"
+                maxlength="40"
+                placeholder="自訂雲端代號（如 annie-2026）"
+                class="w-40 sm:w-48 px-2 py-1 text-xs text-forest bg-transparent focus:outline-none"
+              />
+              <button
+                type="button"
+                onclick="applySyncCodeAndPull()"
+                class="px-2.5 py-1 rounded-lg bg-forest hover:bg-forestDark text-white text-xs font-semibold transition shrink-0"
+              >
+                ☁️ 連線同步
+              </button>
+            </div>
+            <button
+              type="button"
+              onclick="importPresetMountainGpx('yushan')"
+              class="px-3 py-2 rounded-xl bg-amberSoft hover:bg-amber-200 border border-amber-300 text-amber-950 text-xs font-semibold transition"
+            >
+              🧪 一鍵測試 GPX
+            </button>
+            <button
+              type="button"
+              onclick="togglePasteGpxDrawer()"
+              class="px-3 py-2 rounded-xl bg-warmBg hover:bg-amberSoft border border-borderTone text-forest text-xs font-semibold transition"
+            >
+              📋 貼上 / 範例 GPX
+            </button>
+            <button
+              type="button"
+              onclick="runDomainDiagnostics()"
+              class="px-3 py-2 rounded-xl bg-warmBg hover:bg-stone-200/70 border border-borderTone text-forest text-xs font-medium transition"
+            >
+              🩺 檢查狀態
+            </button>
+            <button
+              type="button"
+              onclick="cycleMapLayerMode()"
+              class="px-3 py-2 rounded-xl bg-warmBg hover:bg-stone-200/70 border border-borderTone text-forest text-xs font-medium transition"
+            >
+              🗺️ 切換底圖
+            </button>
+            <button
+              type="button"
+              onclick="fitTaiwanOverview()"
+              class="px-3 py-2 rounded-xl bg-forest hover:bg-forestDark text-white text-xs font-medium transition"
+            >
+              🎯 回到全台灣
+            </button>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-muted bg-warmBg px-3.5 py-2 rounded-xl border border-borderTone/70">
+          <span>目前底圖：<strong id="mapLayerModeLabel" class="text-forest">山林地形圖磚＋台灣島嶼/山脈向量層</strong></span>
+          <span>中心：23.75°N, 120.96°E</span>
+        </div>
+
+        <div id="pasteGpxDrawer" class="hidden p-4 rounded-2xl bg-warmBg border border-amber-300 space-y-3">
+          <div class="flex items-center justify-between gap-2">
+            <div>
+              <h3 class="text-sm font-bold text-forest">📋 貼上 GPX 原始碼或選取範例軌跡</h3>
+              <p class="text-xs text-muted">若環境限制本機選檔，可直接點選下方名山範例或貼上 &lt;gpx&gt; 內容立即點亮。</p>
+            </div>
+            <button
+              type="button"
+              onclick="togglePasteGpxDrawer()"
+              class="px-2.5 py-1 rounded-lg bg-white border border-borderTone text-xs text-muted hover:text-forest"
+            >
+              收合
+            </button>
+          </div>
+
+          <div class="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onclick="importPresetMountainGpx('yushan')"
+              class="px-3 py-1.5 rounded-xl bg-white hover:bg-amberSoft border border-borderTone text-xs font-semibold text-forest transition"
+            >
+              ⛰️ 玉山主峰
+            </button>
+            <button
+              type="button"
+              onclick="importPresetMountainGpx('xueshan')"
+              class="px-3 py-1.5 rounded-xl bg-white hover:bg-amberSoft border border-borderTone text-xs font-semibold text-forest transition"
+            >
+              ⛰️ 雪山主峰
+            </button>
+            <button
+              type="button"
+              onclick="importPresetMountainGpx('hehuan_north')"
+              class="px-3 py-1.5 rounded-xl bg-white hover:bg-amberSoft border border-borderTone text-xs font-semibold text-forest transition"
+            >
+              ⛰️ 合歡北峰
+            </button>
+            <button
+              type="button"
+              onclick="importPresetMountainGpx('jiaming')"
+              class="px-3 py-1.5 rounded-xl bg-white hover:bg-amberSoft border border-borderTone text-xs font-semibold text-forest transition"
+            >
+              💧 嘉明湖
+            </button>
+          </div>
+
+          <textarea
+            id="rawGpxPasteTextarea"
+            rows="4"
+            placeholder="可將 .gpx 檔案內容（&lt;?xml version='1.0'...?&gt; &lt;gpx&gt;...&lt;/gpx&gt;）直接貼在這裡..."
+            class="w-full px-3 py-2 rounded-xl border border-borderTone bg-white font-mono text-xs focus:outline-none focus:ring-2 focus:ring-amberGlow"
+          ></textarea>
+
+          <div class="flex items-center justify-end gap-2">
+            <button
+              type="button"
+              onclick="document.getElementById('rawGpxPasteTextarea').value = ''"
+              class="px-3 py-1.5 rounded-xl text-xs text-muted hover:bg-white transition"
+            >
+              清除
+            </button>
+            <button
+              type="button"
+              onclick="importPastedGpxText()"
+              class="px-4 py-1.5 rounded-xl bg-forest hover:bg-forestDark text-white text-xs font-semibold transition"
+            >
+              解析並點亮山頭
+            </button>
+          </div>
+        </div>
+
+        <div class="rounded-2xl overflow-hidden border border-borderTone relative">
+          <div id="taiwanMap"></div>
+        </div>
+
+        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pt-1">
+          <div class="flex flex-wrap items-center gap-4 text-xs text-muted">
+            <span class="inline-flex items-center gap-1.5">
+              <span class="w-4 h-1 rounded-full bg-amber-500 inline-block"></span>
+              已匯入 GPX 軌跡
+            </span>
+            <span class="inline-flex items-center gap-1.5">
+              <span class="w-3 h-3 rounded-full bg-amber-400 border border-white shadow inline-block"></span>
+              已點亮山頭（附永久山名標籤）
+            </span>
+          </div>
+
+          <div id="litPeaksChips" class="flex flex-wrap gap-1.5">
+            <span class="text-xs text-muted">尚未點亮任何山頭</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="bg-cardBg rounded-3xl p-4 sm:p-5 border border-borderTone shadow-soft">
+        <div class="flex items-center justify-between mb-3">
+          <h3 class="text-base font-bold text-forest">近期爬山軌跡</h3>
+          <button
+            type="button"
+            onclick="switchTab('upload')"
+            class="text-xs font-semibold text-moss hover:underline"
+          >
+            + 匯入新的 GPX
+          </button>
+        </div>
+        <div id="recentTrailsContainer" class="space-y-2.5"></div>
+      </div>
+    </section>
+
+    <!-- 分頁 2：新增 / 匯入 GPX -->
+    <section id="view-upload" class="tab-view hidden space-y-5">
+      <div class="bg-cardBg rounded-3xl p-4 sm:p-6 border border-borderTone shadow-soft">
+        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div>
+            <h2 class="text-base sm:text-lg font-bold text-forest">📦 批次匯入歷史 GPX</h2>
+            <p class="text-xs sm:text-sm text-muted mt-0.5">
+              可一次選取多個過往的 <code>.gpx</code> 檔案，自動計算距離與爬升高度，並點亮對應山頭。
+            </p>
+          </div>
+          <label class="cursor-pointer inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-2xl bg-amberSoft hover:bg-amber-200 text-amber-950 font-semibold text-sm border border-amber-300 transition shrink-0">
+            <span>📁 選擇多個 .gpx</span>
+            <input
+              id="batchGpxInput"
+              type="file"
+              accept=".gpx,.xml,text/xml,application/xml,*/*"
+              multiple
+              class="hidden"
+            />
+          </label>
+        </div>
+        <div id="batchImportStatus" class="hidden mt-3 p-3 rounded-2xl bg-warmBg text-xs text-forest border border-borderTone"></div>
+      </div>
+
+      <form id="climbForm" class="bg-cardBg rounded-3xl p-4 sm:p-6 border border-borderTone shadow-soft space-y-5">
+        <div class="border-b border-borderTone pb-3">
+          <h2 class="text-lg sm:text-xl font-bold text-forest">📝 建立爬山紀錄與上傳 GPX</h2>
+          <p class="text-xs sm:text-sm text-muted mt-0.5">
+            填寫山岳資訊、上傳 GPX 軌跡與 1～3 張照片，儲存後會同步點亮台灣地圖。
+          </p>
+        </div>
+
+        <div class="space-y-2">
+          <label class="block text-sm font-semibold text-forest">
+            1. 上傳 .gpx 軌跡檔 <span class="text-xs font-normal text-muted">（可選，未上傳也可手動填寫或直接點亮山岳）</span>
+          </label>
+          <div class="flex flex-col sm:flex-row sm:items-center gap-3 p-4 rounded-2xl border-2 border-dashed border-borderTone bg-warmBg/70">
+            <label class="cursor-pointer inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-forest hover:bg-forestDark text-white text-sm font-medium transition shrink-0">
+              <span>🛰️ 選擇 .gpx 檔案</span>
+              <input
+                id="singleGpxInput"
+                type="file"
+                accept=".gpx,.xml,text/xml,application/xml,*/*"
+                class="hidden"
+              />
+            </label>
+            <div class="text-xs text-muted space-y-0.5">
+              <div id="gpxFileNameDisplay" class="font-medium text-forest">尚未選擇 .gpx 檔案</div>
+              <div>支援解析 <code>&lt;trkpt&gt;</code>、<code>&lt;rtept&gt;</code> 座標、海拔與時間，自動計算距離與爬升。</div>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 sm:grid-cols-3 gap-3 pt-1">
+            <div class="p-3 rounded-2xl bg-warmBg border border-borderTone">
+              <div class="text-[11px] text-muted">自動計算總距離</div>
+              <div class="mt-0.5 font-bold text-forest text-base">
+                <span id="calcDistancePreview">0.00</span> <span class="text-xs font-normal">km</span>
+              </div>
+            </div>
+            <div class="p-3 rounded-2xl bg-warmBg border border-borderTone">
+              <div class="text-[11px] text-muted">自動計算爬升高度</div>
+              <div class="mt-0.5 font-bold text-moss text-base">
+                <span id="calcElevationPreview">0</span> <span class="text-xs font-normal">m</span>
+              </div>
+            </div>
+            <div class="col-span-2 sm:col-span-1 p-3 rounded-2xl bg-warmBg border border-borderTone">
+              <div class="text-[11px] text-muted">軌跡點數 / 辨識山頭</div>
+              <div class="mt-0.5 font-bold text-amber-700 text-sm truncate">
+                <span id="calcPointsPreview">0 點</span>・<span id="calcMatchedPeakPreview">待辨識</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div class="space-y-1.5">
+            <label for="mountainNameInput" class="block text-sm font-semibold text-forest">
+              2. 山岳名稱（百岳 / 中級山 / 郊山） <span class="text-red-600">*</span>
+            </label>
+            <input
+              id="mountainNameInput"
+              type="text"
+              list="taiwanPeaksDatalist"
+              required
+              placeholder="例如：七星山主峰、加里山、玉山主峰"
+              class="w-full px-3.5 py-2.5 rounded-xl border border-borderTone bg-white text-sm focus:outline-none focus:ring-2 focus:ring-moss"
+            />
+            <datalist id="taiwanPeaksDatalist"></datalist>
+          </div>
+
+          <div class="space-y-1.5">
+            <label for="hikeDateInput" class="block text-sm font-semibold text-forest">
+              3. 爬山日期 <span class="text-red-600">*</span>
+            </label>
+            <input
+              id="hikeDateInput"
+              type="date"
+              required
+              class="w-full px-3.5 py-2.5 rounded-xl border border-borderTone bg-white text-sm focus:outline-none focus:ring-2 focus:ring-moss"
+            />
+          </div>
+
+          <div class="space-y-1.5">
+            <label for="companionsInput" class="block text-sm font-semibold text-forest">
+              4. 同行夥伴
+            </label>
+            <input
+              id="companionsInput"
+              type="text"
+              placeholder="例如：Annie、阿哲、小涵"
+              class="w-full px-3.5 py-2.5 rounded-xl border border-borderTone bg-white text-sm focus:outline-none focus:ring-2 focus:ring-moss"
+            />
+          </div>
+        </div>
+
+        <div class="p-3.5 rounded-2xl bg-warmBg/80 border border-borderTone space-y-3">
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div class="space-y-1">
+              <label for="mountainCategorySelect" class="block text-xs font-semibold text-forest">
+                山岳類型（可自由分類）
+              </label>
+              <select
+                id="mountainCategorySelect"
+                class="w-full px-3 py-2 rounded-xl border border-borderTone bg-white text-sm focus:outline-none focus:ring-2 focus:ring-moss"
+              >
+                <option value="中級山">中級山（非百岳）</option>
+                <option value="百岳">百岳</option>
+                <option value="郊山">郊山 / 步道</option>
+              </select>
+            </div>
+
+            <div class="space-y-1">
+              <label for="manualLatInput" class="block text-xs font-semibold text-forest">
+                打卡緯度（無 GPX 且非內建山頭時可填）
+              </label>
+              <input
+                id="manualLatInput"
+                type="number"
+                step="0.0001"
+                placeholder="例如：24.4525"
+                class="w-full px-3 py-2 rounded-xl border border-borderTone bg-white text-sm focus:outline-none focus:ring-2 focus:ring-moss"
+              />
+            </div>
+
+            <div class="space-y-1">
+              <label for="manualLonInput" class="block text-xs font-semibold text-forest">
+                打卡經度（無 GPX 且非內建山頭時可填）
+              </label>
+              <input
+                id="manualLonInput"
+                type="number"
+                step="0.0001"
+                placeholder="例如：121.0158"
+                class="w-full px-3 py-2 rounded-xl border border-borderTone bg-white text-sm focus:outline-none focus:ring-2 focus:ring-moss"
+              />
+            </div>
+          </div>
+          <p class="text-[11px] text-muted">
+            💡 爬中級山或非百岳時，若未上傳 GPX，可直接填寫內建中級山名（如七星山主峰、加里山、鳶嘴山），或自行填入經緯度即可在地圖點亮打卡！
+          </p>
+        </div>
+
+        <div class="space-y-1.5">
+          <label for="notesInput" class="block text-sm font-semibold text-forest">
+            5. 心得筆記
+          </label>
+          <textarea
+            id="notesInput"
+            rows="3"
+            placeholder="記錄天氣、日出雲海、稜線風勢或攻頂心情..."
+            class="w-full px-3.5 py-2.5 rounded-xl border border-borderTone bg-white text-sm focus:outline-none focus:ring-2 focus:ring-moss"
+          ></textarea>
+        </div>
+
+        <div class="space-y-2">
+          <div class="flex items-center justify-between gap-2">
+            <label class="block text-sm font-semibold text-forest">
+              6. 山行照片（最多 3 張）
+            </label>
+            <button
+              type="button"
+              onclick="clearPhotoDrafts()"
+              class="text-xs text-muted hover:text-red-600 transition"
+            >
+              清除照片
+            </button>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-3">
+            <label class="cursor-pointer inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-warmBg hover:bg-amberSoft border border-borderTone text-forest text-sm font-medium transition">
+              <span>📷 選擇照片（1～3 張）</span>
+              <input
+                id="photoUploadInput"
+                type="file"
+                accept="image/*"
+                multiple
+                class="hidden"
+              />
+            </label>
+            <span id="photoCountLabel" class="text-xs text-muted">已選 0 / 3 張</span>
+          </div>
+
+          <div id="photoPreviewGrid" class="grid grid-cols-3 gap-3 pt-2"></div>
+        </div>
+
+        <div class="pt-2 flex flex-col sm:flex-row items-stretch sm:items-center justify-end gap-3">
+          <button
+            type="button"
+            onclick="resetClimbForm()"
+            class="px-4 py-2.5 rounded-2xl border border-borderTone bg-warmBg hover:bg-stone-200/60 text-sm font-medium text-muted transition"
+          >
+            重設表單
+          </button>
+          <button
+            type="submit"
+            class="px-6 py-2.5 rounded-2xl bg-forest hover:bg-forestDark text-white text-sm font-semibold shadow-soft transition"
+          >
+            ✨ 儲存紀錄並點亮山頭
+          </button>
+        </div>
+      </form>
+    </section>
+
+    <!-- 分頁 3：登山紀念冊 -->
+    <section id="view-journal" class="tab-view hidden space-y-4">
+      <div class="bg-cardBg rounded-3xl p-4 sm:p-6 border border-borderTone shadow-soft">
+        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-4">
+          <div>
+            <h2 class="text-lg sm:text-xl font-bold text-forest">📖 登山紀念冊</h2>
+            <p class="text-xs sm:text-sm text-muted mt-0.5">
+              回顧每一趟山行紀錄、GPX 數據、同行夥伴與照片；點擊「在地圖定位」可直接跳回台灣地圖查看軌跡與發光山頭。
+            </p>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onclick="exportBackupJson()"
+              class="px-3 py-2 rounded-xl bg-amberSoft hover:bg-amber-200 border border-amber-300 text-amber-950 text-xs font-semibold transition"
+            >
+              💾 匯出備份
+            </button>
+            <label class="cursor-pointer inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-warmBg hover:bg-stone-200/70 border border-borderTone text-xs font-semibold text-forest transition">
+              <span>📥 還原備份</span>
+              <input
+                id="restoreBackupInput"
+                type="file"
+                accept=".json,application/json,*/*"
+                class="hidden"
+              />
+            </label>
+            <button
+              type="button"
+              onclick="switchTab('upload')"
+              class="px-3.5 py-2 rounded-xl bg-forest hover:bg-forestDark text-white text-xs font-semibold transition"
+            >
+              + 新增紀錄
+            </button>
+            <button
+              type="button"
+              onclick="clearAllRecords()"
+              class="px-3 py-2 rounded-xl bg-warmBg hover:bg-red-50 border border-borderTone text-xs font-medium text-red-700 transition"
+            >
+              清空紀錄
+            </button>
+          </div>
+        </div>
+
+        <div id="journalCardsContainer" class="grid grid-cols-1 md:grid-cols-2 gap-4"></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- 手機版底部導覽列 -->
+  <nav class="md:hidden fixed bottom-0 inset-x-0 z-30 bg-cardBg/95 backdrop-blur border-t border-borderTone px-2 py-1.5">
+    <div class="max-w-md mx-auto grid grid-cols-3 gap-1">
+      <button
+        type="button"
+        data-tab="map"
+        onclick="switchTab('map')"
+        class="mobile-tab-btn flex flex-col items-center justify-center py-1.5 rounded-xl text-[11px] font-semibold transition"
+      >
+        <span class="text-base leading-none">🗺️</span>
+        <span class="mt-1">點亮地圖</span>
+      </button>
+      <button
+        type="button"
+        data-tab="upload"
+        onclick="switchTab('upload')"
+        class="mobile-tab-btn flex flex-col items-center justify-center py-1.5 rounded-xl text-[11px] font-semibold transition"
+      >
+        <span class="text-base leading-none">📤</span>
+        <span class="mt-1">匯入 GPX</span>
+      </button>
+      <button
+        type="button"
+        data-tab="journal"
+        onclick="switchTab('journal')"
+        class="mobile-tab-btn flex flex-col items-center justify-center py-1.5 rounded-xl text-[11px] font-semibold transition"
+      >
+        <span class="text-base leading-none">📖</span>
+        <span class="mt-1">紀念冊</span>
+      </button>
+    </div>
+  </nav>
+
+  <!-- 自訂主標題 Modal -->
+  <div id="titleEditorModal" class="hidden fixed inset-0 z-50 bg-black/45 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="w-full max-w-md bg-cardBg rounded-3xl p-5 border border-borderTone shadow-xl space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 class="text-base font-bold text-forest">✏️ 自訂主標題</h3>
+        <button
+          type="button"
+          onclick="closeTitleEditor()"
+          class="w-8 h-8 rounded-full hover:bg-warmBg flex items-center justify-center text-muted"
+        >
+          ✕
+        </button>
+      </div>
+      <div class="space-y-1.5">
+        <label for="customTitleInput" class="block text-xs font-semibold text-muted">
+          App 主標題（預設為 Annie's Mountain Climb）
+        </label>
+        <input
+          id="customTitleInput"
+          type="text"
+          maxlength="50"
+          class="w-full px-3.5 py-2.5 rounded-xl border border-borderTone bg-white text-sm focus:outline-none focus:ring-2 focus:ring-moss"
+        />
+      </div>
+      <div class="flex items-center justify-between gap-2 pt-1">
+        <button
+          type="button"
+          onclick="resetDefaultTitle()"
+          class="px-3 py-2 rounded-xl text-xs font-medium text-muted hover:bg-warmBg transition"
+        >
+          還原預設
+        </button>
+        <div class="flex items-center gap-2">
+          <button
+            type="button"
+            onclick="closeTitleEditor()"
+            class="px-3.5 py-2 rounded-xl border border-borderTone text-xs font-medium text-muted hover:bg-warmBg transition"
+          >
+            取消
+          </button>
+          <button
+            type="button"
+            onclick="saveCustomTitle()"
+            class="px-4 py-2 rounded-xl bg-forest hover:bg-forestDark text-white text-xs font-semibold transition"
+          >
+            儲存標題
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 編輯既有爬山紀錄 Modal -->
+  <div id="editRecordModal" class="hidden fixed inset-0 z-50 bg-black/45 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+    <div class="w-full max-w-lg bg-cardBg rounded-3xl p-5 border border-borderTone shadow-xl space-y-4 my-auto">
+      <div class="flex items-center justify-between border-b border-borderTone pb-3">
+        <h3 class="text-base font-bold text-forest">✏️ 編輯爬山紀錄</h3>
+        <button
+          type="button"
+          onclick="closeEditRecordModal()"
+          class="w-8 h-8 rounded-full hover:bg-warmBg flex items-center justify-center text-muted"
+        >
           ✕
         </button>
       </div>
@@ -136,11 +968,6 @@
   ></script>
 
   <script>
-    /**
-     * =====================================================================
-     * 1. 常數與狀態設定（預設為空白紀錄，等使用者匯入 GPX 或新增紀錄才點亮）
-     * =====================================================================
-     */
     const STORAGE_RECORDS_KEY = 'annies_mountain_climb_records_v1';
     const STORAGE_TITLE_KEY = 'annies_mountain_climb_custom_title_v1';
     const STORAGE_SYNC_CODE_KEY = 'annies_mountain_climb_sync_code_v1';
@@ -150,28 +977,31 @@
     const TAIWAN_CENTER = [23.75, 120.96];
     const TAIWAN_DEFAULT_ZOOM = 7;
 
-    // 台灣主要山岳座標參考表（用於名稱自動匹配與山頭點亮定位）
     const TAIWAN_PEAK_COORDS = {
-      '玉山主峰': { lat: 23.4700, lon: 120.9573, ele: 3952 },
-      '玉山北峰': { lat: 23.4875, lon: 120.9597, ele: 3858 },
-      '玉山前峰': { lat: 23.4870, lon: 120.9355, ele: 3239 },
-      '雪山主峰': { lat: 24.3833, lon: 121.2314, ele: 3886 },
-      '雪山東峰': { lat: 24.3958, lon: 121.2672, ele: 3201 },
-      '合歡主峰': { lat: 24.1419, lon: 121.2725, ele: 3417 },
-      '合歡北峰': { lat: 24.1819, lon: 121.2836, ele: 3422 },
-      '合歡東峰': { lat: 24.1436, lon: 121.2817, ele: 3421 },
-      '南湖大山': { lat: 24.3642, lon: 121.4419, ele: 3742 },
-      '中央尖山': { lat: 24.3422, lon: 121.4714, ele: 3705 },
-      '奇萊主峰': { lat: 24.1097, lon: 121.3317, ele: 3560 },
-      '奇萊北峰': { lat: 24.1228, lon: 121.3328, ele: 3607 },
-      '北大武山': { lat: 22.6258, lon: 120.7636, ele: 3092 },
-      '嘉明湖': { lat: 23.2939, lon: 121.0222, ele: 3310 },
-      '向陽山': { lat: 23.2850, lon: 121.0053, ele: 3603 },
-      '大霸尖山': { lat: 24.4581, lon: 121.2603, ele: 3492 },
-      '阿里山': { lat: 23.5100, lon: 120.8003, ele: 2216 },
+      '玉山主峰': { lat: 23.4700, lon: 120.9573, ele: 3952, category: '百岳' },
+      '玉山北峰': { lat: 23.4875, lon: 120.9597, ele: 3858, category: '百岳' },
+      '玉山前峰': { lat: 23.4870, lon: 120.9355, ele: 3239, category: '百岳' },
+      '雪山主峰': { lat: 24.3833, lon: 121.2314, ele: 3886, category: '百岳' },
+      '雪山東峰': { lat: 24.3958, lon: 121.2672, ele: 3201, category: '百岳' },
+      '合歡主峰': { lat: 24.1419, lon: 121.2725, ele: 3417, category: '百岳' },
+      '合歡北峰': { lat: 24.1819, lon: 121.2836, ele: 3422, category: '百岳' },
+      '合歡東峰': { lat: 24.1436, lon: 121.2817, ele: 3421, category: '百岳' },
+      '南湖大山': { lat: 24.3642, lon: 121.4419, ele: 3742, category: '百岳' },
+      '中央尖山': { lat: 24.3422, lon: 121.4714, ele: 3705, category: '百岳' },
+      '奇萊主峰': { lat: 24.1097, lon: 121.3317, ele: 3560, category: '百岳' },
+      '奇萊北峰': { lat: 24.1228, lon: 121.3328, ele: 3607, category: '百岳' },
+      '北大武山': { lat: 22.6258, lon: 120.7636, ele: 3092, category: '百岳' },
+      '嘉明湖': { lat: 23.2939, lon: 121.0222, ele: 3310, category: '百岳' },
+      '向陽山': { lat: 23.2850, lon: 121.0053, ele: 3603, category: '百岳' },
+      '大霸尖山': { lat: 24.4581, lon: 121.2603, ele: 3492, category: '百岳' },
+      '阿里山': { lat: 23.5100, lon: 120.8003, ele: 2216, category: '中級山' },
+      '七星山主峰': { lat: 25.1705, lon: 121.5542, ele: 1120, category: '中級山' },
+      '加里山': { lat: 24.4525, lon: 121.0158, ele: 2220, category: '中級山' },
+      '鳶嘴山': { lat: 24.2547, lon: 120.9467, ele: 2180, category: '中級山' },
+      '向天山': { lat: 25.1939, lon: 121.4911, ele: 1149, category: '中級山' },
+      '大屯山': { lat: 25.1753, lon: 121.5200, ele: 1092, category: '中級山' },
     };
 
-    // 台灣島嶼簡化輪廓座標（[lat, lon]）
     const TAIWAN_ISLAND_POLYGON = [
       [25.2998, 121.6378],
       [25.1336, 121.9225],
@@ -198,7 +1028,6 @@
       [25.2998, 121.6378],
     ];
 
-    // 台灣中央山脈與雪山山脈向量輔助線
     const TAIWAN_RIDGE_LINES = [
       [
         [24.4581, 121.2603],
@@ -231,11 +1060,6 @@
     let osmTileLayer = null;
     let topoTileLayer = null;
 
-    /**
-     * =====================================================================
-     * 2. 初始化與儲存管理
-     * =====================================================================
-     */
     window.addEventListener('DOMContentLoaded', () => {
       try {
         initCustomTitle();
@@ -369,7 +1193,7 @@
       updateSyncStatusBadge();
     }
 
-    function updateSyncStatusBadge(customText = '', tone = 'default') {
+    function updateSyncStatusBadge(customText = '') {
       const badge = document.getElementById('syncStatusBadge');
       if (!badge) return;
 
@@ -421,7 +1245,6 @@
         });
 
         if (res.status === 404) {
-          // 雲端尚無此代號資料時，將目前本機紀錄上傳建立
           await pushToCloudSync();
           updateSyncStatusBadge();
           if (!silent) {
@@ -459,7 +1282,7 @@
         updateSyncStatusBadge();
       } catch (err) {
         console.warn('雲端拉取失敗，改用本機紀錄:', err);
-        updateSyncStatusBadge(`⚠️ 雲端暫時無法連線（已保留本機紀錄）`);
+        updateSyncStatusBadge('⚠️ 雲端暫時無法連線（已保留本機紀錄）');
         if (!silent) {
           showToast('目前無法連上雲端同步服務，紀錄仍安全保存在本機', 'warning');
         }
@@ -489,9 +1312,6 @@
       }
     }
 
-    /**
-     * 初始化 Leaflet 台灣地圖、向量輔助層與可切換圖磚層
-     */
     function initTaiwanMap() {
       const mapContainer = document.getElementById('taiwanMap');
       if (!mapContainer || typeof L === 'undefined') {
@@ -525,7 +1345,6 @@
       trailsOverlayGroup = L.layerGroup().addTo(leafletMap);
       peaksOverlayGroup = L.layerGroup().addTo(leafletMap);
 
-      // 繪製台灣島嶼輪廓與中央/雪山山脈向量輔助線
       const islandPolygon = L.polygon(TAIWAN_ISLAND_POLYGON, {
         color: '#2F5D3A',
         weight: 2,
@@ -551,9 +1370,6 @@
       }, 150);
     }
 
-    /**
-     * 套用目前地圖底圖模式（0: 地形圖磚+向量, 1: 街道圖磚+向量, 2: 純向量島嶼/山脈）
-     */
     function applyMapLayerMode() {
       const labelEl = document.getElementById('mapLayerModeLabel');
       if (!leafletMap) return;
@@ -619,7 +1435,7 @@
             <div class="text-xs space-y-1">
               <div class="font-bold text-sm">${escapeHtml(rec.mountainName)}</div>
               <div>日期：${escapeHtml(rec.date || '-')}</div>
-              <div>距離：${Number(rec.distanceKm || 0).toFixed(2)} km｜爬升：${Number(rec.elevationGainM || 0)} m</div>
+              <div>單次距離：${Number(rec.distanceKm || 0).toFixed(2)} km｜單次爬升：${Number(rec.elevationGainM || 0)} m</div>
             </div>
           `);
           trailsOverlayGroup.addLayer(coreLine);
@@ -753,11 +1569,6 @@
       }, 120);
     }
 
-    /**
-     * =====================================================================
-     * 4. GPX 解析與批次/單筆/貼上匯入
-     * =====================================================================
-     */
     function haversineDistanceKm(lat1, lon1, lat2, lon2) {
       const R = 6371;
       const toRad = (deg) => (deg * Math.PI) / 180;
@@ -781,6 +1592,7 @@
             matchedPeakName: peakName,
             peakCoord: { lat: coord.lat, lon: coord.lon, ele: coord.ele },
             peakElevation: coord.ele,
+            category: coord.category || '',
           };
         }
       }
@@ -808,6 +1620,7 @@
               ele: bestPeak.coord.ele,
             },
             peakElevation: bestPeak.coord.ele,
+            category: bestPeak.coord.category || '',
           };
         }
       }
@@ -816,6 +1629,7 @@
         matchedPeakName: '',
         peakCoord: null,
         peakElevation: null,
+        category: '',
       };
     }
 
@@ -962,6 +1776,7 @@
         matchedPeakName: matched.matchedPeakName,
         peakCoord: matched.peakCoord,
         peakElevation: matched.peakElevation,
+        category: matched.category || '',
       };
     }
 
@@ -982,11 +1797,12 @@
           const record = {
             id: `gpx-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
             mountainName,
+            category: parsed.category || '百岳',
             matchedPeakName: parsed.matchedPeakName || '',
             peakElevation: parsed.peakElevation || null,
             date: parsed.date || new Date().toISOString().slice(0, 10),
             companions: '',
-            notes: `由 GPX 檔案「${file.name}」匯入，總距離 ${Number(parsed.distanceKm).toFixed(2)} km、累計爬升 ${Math.round(parsed.elevationGainM)} m（共 ${parsed.points.length} 點）。`,
+            notes: `由 GPX 檔案「${file.name}」匯入，單次距離 ${Number(parsed.distanceKm).toFixed(2)} km、單次爬升 ${Math.round(parsed.elevationGainM)} m（共 ${parsed.points.length} 點）。`,
             distanceKm: Number(parsed.distanceKm) || 0,
             elevationGainM: Math.round(Number(parsed.elevationGainM) || 0),
             photos: [],
@@ -1116,11 +1932,12 @@ ${trkpts}
         const newRecord = {
           id: `gpx-paste-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
           mountainName,
+          category: parsed.category || '百岳',
           matchedPeakName: parsed.matchedPeakName || '',
           peakElevation: parsed.peakElevation || null,
           date: parsed.date || new Date().toISOString().slice(0, 10),
           companions: '',
-          notes: `由貼上 GPX 軌跡匯入，總距離 ${parsed.distanceKm} km、累計爬升 ${parsed.elevationGainM} m。`,
+          notes: `由貼上 GPX 軌跡匯入，單次距離 ${parsed.distanceKm} km、單次爬升 ${parsed.elevationGainM} m。`,
           distanceKm: Number(parsed.distanceKm) || 0,
           elevationGainM: Number(parsed.elevationGainM) || 0,
           photos: [],
@@ -1139,11 +1956,6 @@ ${trkpts}
       }
     }
 
-    /**
-     * =====================================================================
-     * 5. 表單、1~3 張照片預覽、備份與事件綁定
-     * =====================================================================
-     */
     function bindEvents() {
       document.getElementById('singleGpxInput')?.addEventListener('change', async (e) => {
         const file = e.target.files?.[0];
@@ -1169,6 +1981,11 @@ ${trkpts}
           const dateInput = document.getElementById('hikeDateInput');
           if (dateInput && parsed.date) {
             dateInput.value = parsed.date;
+          }
+
+          const catSelect = document.getElementById('mountainCategorySelect');
+          if (catSelect && parsed.category) {
+            catSelect.value = parsed.category;
           }
 
           showToast(`已解析 GPX：${file.name}（${parsed.distanceKm} km / 爬升 ${parsed.elevationGainM} m）`, 'success');
@@ -1283,6 +2100,7 @@ ${trkpts}
           .map((item, idx) => ({
             id: String(item.id || `backup-${Date.now()}-${idx}`),
             mountainName: String(item.mountainName || item.matchedPeakName || '未命名山岳').trim(),
+            category: String(item.category || '百岳').trim(),
             matchedPeakName: String(item.matchedPeakName || '').trim(),
             peakElevation: item.peakElevation ? Number(item.peakElevation) : null,
             date: String(item.date || new Date().toISOString().slice(0, 10)),
@@ -1433,7 +2251,7 @@ ${trkpts}
         draftGpxData?.peakCoord ||
         (hasManualCoord ? { lat: parsedManualLat, lon: parsedManualLon, ele: null } : null);
 
-      const resolvedCategory = TAIWAN_PEAK_COORDS[mountainName]?.category || category;
+      const resolvedCategory = matched.category || category;
 
       const record = {
         id: `climb-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
@@ -1473,11 +2291,6 @@ ${trkpts}
       clearPhotoDrafts();
     }
 
-    /**
-     * =====================================================================
-     * 6. 畫面渲染、分頁切換、編輯視窗與燈箱
-     * =====================================================================
-     */
     function switchTab(tabName) {
       currentActiveTab = tabName;
 
@@ -1536,9 +2349,7 @@ ${trkpts}
     function renderStats() {
       const records = window.hikeRecords || [];
       const totalClimbs = records.length;
-      // 同時提供最近單次爬山距離與歷次累計軌跡總距離，且每筆紀錄各自保有獨立距離
       const latestDistance = records.length > 0 ? Number(records[0].distanceKm) || 0 : 0;
-      // 每次爬山的攀升各自獨立記錄，不將歷次攀升高度累計加總；上方卡片顯示最新一筆紀錄的單次攀升
       const latestElevation = records.length > 0 ? Math.round(Number(records[0].elevationGainM) || 0) : 0;
       const totalDistance = records.reduce((sum, r) => sum + (Number(r.distanceKm) || 0), 0);
 
@@ -1613,7 +2424,7 @@ ${trkpts}
                 </span>
               </div>
               <div class="text-xs text-muted mt-1">
-                距離 ${Number(rec.distanceKm || 0).toFixed(2)} km・爬升 ${Number(rec.elevationGainM || 0)} m
+                單次距離 ${Number(rec.distanceKm || 0).toFixed(2)} km・單次爬升 ${Number(rec.elevationGainM || 0)} m
                 ${rec.companions ? `・夥伴：${escapeHtml(rec.companions)}` : ''}
               </div>
             </div>
@@ -1698,10 +2509,10 @@ ${trkpts}
 
                 <div class="flex flex-wrap gap-2 mt-3 text-xs">
                   <span class="px-2.5 py-1 rounded-xl bg-white border border-borderTone font-semibold text-forest">
-                    📏 ${Number(rec.distanceKm || 0).toFixed(2)} km
+                    📏 單次 ${Number(rec.distanceKm || 0).toFixed(2)} km
                   </span>
                   <span class="px-2.5 py-1 rounded-xl bg-white border border-borderTone font-semibold text-moss">
-                    📈 爬升 ${Number(rec.elevationGainM || 0)} m
+                    📈 單次爬升 ${Number(rec.elevationGainM || 0)} m
                   </span>
                 </div>
 
@@ -1789,6 +2600,7 @@ ${trkpts}
       window.hikeRecords[idx] = {
         ...existing,
         mountainName,
+        category: matched.category || existing.category || '百岳',
         matchedPeakName: matched.matchedPeakName || existing.matchedPeakName || '',
         peakElevation: matched.peakElevation || existing.peakElevation || null,
         peakCoord: matched.peakCoord || existing.peakCoord || null,
@@ -1909,10 +2721,6 @@ ${trkpts}
   </script>
 </body>
 </html>
-
-
-
-
 
 
 
