@@ -290,11 +290,14 @@
           </div>
 
           <div class="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onclick="importPresetMountainGpx('yushan')"
-              class="px-3 py-2 rounded-xl bg-amberSoft hover:bg-amber-200 border border-amber-300 text-amber-950 text-xs font-semibold transition"
-            >
+        <span id="syncStatusBadge" class="text-[11px] px-2.5 py-1 rounded-full bg-white text-muted border border-borderTone font-medium">
+          💻 僅本機儲存（未設定跨裝置代號）
+        </span>
+        <button
+          type="button"
+          onclick="importPresetMountainGpx('yushan')"
+          class="px-3 py-2 rounded-xl bg-amberSoft hover:bg-amber-200 border border-amber-300 text-amber-950 text-xs font-semibold transition"
+        >
               🧪 一鍵測試 GPX
             </button>
             <button
@@ -966,6 +969,8 @@
      */
     const STORAGE_RECORDS_KEY = 'annies_mountain_climb_records_v1';
     const STORAGE_TITLE_KEY = 'annies_mountain_climb_custom_title_v1';
+    const STORAGE_SYNC_CODE_KEY = 'annies_mountain_climb_sync_code_v1';
+    const CLOUD_SYNC_ENDPOINT = 'https://kvdb.io';
     const DEFAULT_APP_TITLE = "Annie's Mountain Climb";
 
     const TAIWAN_CENTER = [23.75, 120.96];
@@ -1038,6 +1043,7 @@
     ];
 
     window.hikeRecords = [];
+    let currentSyncCode = '';
     let draftGpxData = null;
     let draftPhotos = [];
     let currentActiveTab = 'map';
@@ -1059,6 +1065,7 @@
     window.addEventListener('DOMContentLoaded', () => {
       try {
         initCustomTitle();
+        initSyncCodeState();
         populateMountainDatalist();
         setDefaultHikeDate();
         loadRecordsFromStorage();
@@ -1066,6 +1073,9 @@
         bindEvents();
         switchTab('map');
         renderAll();
+        if (currentSyncCode) {
+          pullFromCloudSync(true);
+        }
       } catch (err) {
         console.error('初始化發生錯誤:', err);
         showToast(`初始化錯誤：${err.message}`, 'error');
@@ -1161,34 +1171,170 @@
         console.error('儲存紀錄失敗:', err);
         showToast('瀏覽器儲存空間可能已滿，部分照片可能無法完整保存', 'warning');
       }
+      if (currentSyncCode) {
+        pushToCloudSync();
+      }
+    }
+
+    function sanitizeSyncCode(rawCode) {
+      return String(rawCode || '')
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9_-]/g, '');
+    }
+
+    function initSyncCodeState() {
+      try {
+        const savedCode = sanitizeSyncCode(localStorage.getItem(STORAGE_SYNC_CODE_KEY) || '');
+        currentSyncCode = savedCode;
+        const input = document.getElementById('syncCodeInput');
+        if (input) input.value = savedCode;
+      } catch (err) {
+        currentSyncCode = '';
+      }
+      updateSyncStatusBadge();
+    }
+
+    function updateSyncStatusBadge(customText = '', tone = 'default') {
+      const badge = document.getElementById('syncStatusBadge');
+      if (!badge) return;
+
+      if (customText) {
+        badge.textContent = customText;
+        return;
+      }
+
+      if (currentSyncCode) {
+        badge.textContent = `☁️ 已設定雲端代號：${currentSyncCode}`;
+      } else {
+        badge.textContent = '💻 僅本機儲存（未設定跨裝置代號）';
+      }
+    }
+
+    function getCloudBucketUrl(code) {
+      const clean = sanitizeSyncCode(code);
+      return `${CLOUD_SYNC_ENDPOINT}/annie_climb_${encodeURIComponent(clean)}/journal`;
+    }
+
+    async function applySyncCodeAndPull() {
+      const input = document.getElementById('syncCodeInput');
+      const raw = input?.value || '';
+      const clean = sanitizeSyncCode(raw);
+
+      if (!clean || clean.length < 4) {
+        showToast('請輸入至少 4 碼的英文或數字手札代號（例如 annie-2026）', 'warning');
+        return;
+      }
+
+      currentSyncCode = clean;
+      if (input) input.value = clean;
+      try {
+        localStorage.setItem(STORAGE_SYNC_CODE_KEY, clean);
+      } catch (err) {}
+
+      updateSyncStatusBadge();
+      await pullFromCloudSync(false);
+    }
+
+    async function pullFromCloudSync(silent = false) {
+      if (!currentSyncCode) return;
+      updateSyncStatusBadge(`⏳ 正在同步代號「${currentSyncCode}」...`);
+
+      try {
+        const res = await fetch(getCloudBucketUrl(currentSyncCode), {
+          method: 'GET',
+          cache: 'no-store',
+        });
+
+        if (res.status === 404) {
+          // 雲端尚無此代號資料時，將目前本機紀錄上傳建立
+          await pushToCloudSync();
+          updateSyncStatusBadge();
+          if (!silent) {
+            showToast(`已建立雲端手札代號「${currentSyncCode}」並同步目前紀錄`, 'success');
+          }
+          return;
+        }
+
+        if (!res.ok) {
+          throw new Error(`雲端回應狀態 ${res.status}`);
+        }
+
+        const cloudPayload = await res.json();
+        const cloudRecords = Array.isArray(cloudPayload?.records) ? cloudPayload.records : null;
+
+        if (cloudRecords) {
+          window.hikeRecords = cloudRecords;
+          try {
+            localStorage.setItem(STORAGE_RECORDS_KEY, JSON.stringify(window.hikeRecords));
+          } catch (err) {}
+
+          if (typeof cloudPayload.customTitle === 'string' && cloudPayload.customTitle.trim()) {
+            const title = cloudPayload.customTitle.trim();
+            try {
+              localStorage.setItem(STORAGE_TITLE_KEY, title);
+            } catch (err) {}
+            applyCustomTitle(title);
+          }
+
+          renderAll();
+          if (!silent) {
+            showToast(`已從雲端代號「${currentSyncCode}」載入 ${cloudRecords.length} 筆紀錄`, 'success');
+          }
+        }
+        updateSyncStatusBadge();
+      } catch (err) {
+        console.warn('雲端拉取失敗，改用本機紀錄:', err);
+        updateSyncStatusBadge(`⚠️ 雲端暫時無法連線（已保留本機紀錄）`);
+        if (!silent) {
+          showToast('目前無法連上雲端同步服務，紀錄仍安全保存在本機', 'warning');
+        }
+      }
+    }
+
+    async function pushToCloudSync() {
+      if (!currentSyncCode) return;
+      try {
+        const currentTitle = document.getElementById('appCustomTitle')?.textContent?.trim() || DEFAULT_APP_TITLE;
+        const payload = {
+          updatedAt: new Date().toISOString(),
+          customTitle: currentTitle,
+          records: Array.isArray(window.hikeRecords) ? window.hikeRecords : [],
+        };
+
+        await fetch(getCloudBucketUrl(currentSyncCode), {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify(payload),
+        });
+        updateSyncStatusBadge();
+      } catch (err) {
+        console.warn('雲端推送失敗:', err);
+      }
     }
 
     /**
-     * =====================================================================
-     * 3. Leaflet 台灣地圖與點亮渲染
-     * =====================================================================
+     * 初始化 Leaflet 台灣地圖、向量輔助層與可切換圖磚層
      */
     function initTaiwanMap() {
-      const mapEl = document.getElementById('taiwanMap');
-      if (!mapEl) return;
+      const mapContainer = document.getElementById('taiwanMap');
+      if (!mapContainer || typeof L === 'undefined') {
+        console.warn('Leaflet 尚未載入或找不到 #taiwanMap');
+        return;
+      }
 
-      if (typeof L === 'undefined') {
-        mapEl.innerHTML = `
-          <div class="h-full w-full flex flex-col items-center justify-center p-6 text-center bg-warmBg text-forest space-y-2">
-            <div class="text-base font-bold">⚠️ 地圖元件（Leaflet）尚未載入完成</div>
-            <p class="text-xs text-muted max-w-md">
-              若你的網域或網路環境阻擋了 unpkg.com，請按「檢查狀態」確認網路與外連，或先使用「新增 / 匯入 GPX」與「登山紀念冊」功能。
-            </p>
-          </div>
-        `;
+      if (leafletMap) {
+        leafletMap.invalidateSize();
         return;
       }
 
       leafletMap = L.map('taiwanMap', {
         center: TAIWAN_CENTER,
         zoom: TAIWAN_DEFAULT_ZOOM,
-        minZoom: 6,
-        maxZoom: 16,
+        zoomControl: true,
+        attributionControl: true,
       });
 
       topoTileLayer = L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', {
@@ -1205,7 +1351,25 @@
       trailsOverlayGroup = L.layerGroup().addTo(leafletMap);
       peaksOverlayGroup = L.layerGroup().addTo(leafletMap);
 
-      drawTaiwanVectorBase();
+      // 繪製台灣島嶼輪廓與中央/雪山山脈向量輔助線
+      const islandPolygon = L.polygon(TAIWAN_ISLAND_POLYGON, {
+        color: '#2F5D3A',
+        weight: 2,
+        fillColor: '#DCE8DF',
+        fillOpacity: 0.45,
+      });
+      vectorOverlayGroup.addLayer(islandPolygon);
+
+      TAIWAN_RIDGE_LINES.forEach((lineCoords) => {
+        const ridgeLine = L.polyline(lineCoords, {
+          color: '#6B8E73',
+          weight: 2,
+          dashArray: '5 5',
+          opacity: 0.85,
+        });
+        vectorOverlayGroup.addLayer(ridgeLine);
+      });
+
       applyMapLayerMode();
 
       setTimeout(() => {
@@ -1213,50 +1377,28 @@
       }, 150);
     }
 
-    function drawTaiwanVectorBase() {
-      if (!vectorOverlayGroup || typeof L === 'undefined') return;
-      vectorOverlayGroup.clearLayers();
-
-      const islandOutline = L.polygon(TAIWAN_ISLAND_POLYGON, {
-        color: '#2F5D34',
-        weight: 2.2,
-        opacity: 0.85,
-        fillColor: '#DCE8DC',
-        fillOpacity: 0.35,
-      });
-      islandOutline.bindTooltip('台灣', {
-        permanent: false,
-        direction: 'center',
-      });
-      vectorOverlayGroup.addLayer(islandOutline);
-
-      TAIWAN_RIDGE_LINES.forEach((lineCoords) => {
-        const ridge = L.polyline(lineCoords, {
-          color: '#6B8E6E',
-          weight: 1.5,
-          dashArray: '5, 5',
-          opacity: 0.65,
-        });
-        vectorOverlayGroup.addLayer(ridge);
-      });
-    }
-
+    /**
+     * 套用目前地圖底圖模式（0: 地形圖磚+向量, 1: 街道圖磚+向量, 2: 純向量島嶼/山脈）
+     */
     function applyMapLayerMode() {
-      if (!leafletMap) return;
       const labelEl = document.getElementById('mapLayerModeLabel');
+      if (!leafletMap) return;
 
-      if (leafletMap.hasLayer(topoTileLayer)) leafletMap.removeLayer(topoTileLayer);
-      if (leafletMap.hasLayer(osmTileLayer)) leafletMap.removeLayer(osmTileLayer);
-      if (!leafletMap.hasLayer(vectorOverlayGroup)) vectorOverlayGroup.addTo(leafletMap);
+      if (topoTileLayer && leafletMap.hasLayer(topoTileLayer)) {
+        leafletMap.removeLayer(topoTileLayer);
+      }
+      if (osmTileLayer && leafletMap.hasLayer(osmTileLayer)) {
+        leafletMap.removeLayer(osmTileLayer);
+      }
 
       if (mapLayerMode === 0) {
-        topoTileLayer.addTo(leafletMap);
+        topoTileLayer?.addTo(leafletMap);
         if (labelEl) labelEl.textContent = '山林地形圖磚＋台灣島嶼/山脈向量層';
       } else if (mapLayerMode === 1) {
-        osmTileLayer.addTo(leafletMap);
-        if (labelEl) labelEl.textContent = '街道地圖磚＋台灣島嶼/山脈向量層';
+        osmTileLayer?.addTo(leafletMap);
+        if (labelEl) labelEl.textContent = '街道地圖圖磚＋台灣島嶼/山脈向量層';
       } else {
-        if (labelEl) labelEl.textContent = '純台灣島嶼與山脈向量底圖（離線/無圖磚模式）';
+        if (labelEl) labelEl.textContent = '純台灣島嶼/山脈向量層（免圖磚）';
       }
     }
 
@@ -2589,6 +2731,7 @@ ${trkpts}
   </script>
 </body>
 </html>
+
 
 
 
