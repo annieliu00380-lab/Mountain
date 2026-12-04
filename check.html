@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>儲存空間檢查</title>
+<style>
+  :root { color-scheme: light dark; --bg:#f6f4ef; --card:#fff; --ink:#1f2924; --muted:#5c6b63; --line:#e3dfd5; --ok:#2f5d46; --bad:#b91c1c; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#16201b; --card:#1f2b25; --ink:#eef2ee; --muted:#a9b8ae; --line:#34443b; --ok:#7fc79b; --bad:#f87171; } }
+  body { margin:0; padding:16px; background:var(--bg); color:var(--ink); font-family:"Noto Sans TC",system-ui,sans-serif; line-height:1.6; }
+  h1 { font-size:20px; margin:0 0 4px; } h2 { font-size:15px; margin:0 0 8px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:14px; margin:12px 0; }
+  .muted { color:var(--muted); font-size:13px; word-break:break-all; }
+  .ok { color:var(--ok); font-weight:600; } .bad { color:var(--bad); font-weight:600; }
+  table { width:100%; border-collapse:collapse; font-size:13px; } td, th { text-align:left; padding:6px 4px; border-bottom:1px solid var(--line); vertical-align:top; word-break:break-all; }
+  button { font:inherit; font-size:13px; padding:6px 12px; border-radius:10px; border:1px solid var(--line); background:var(--bg); color:var(--ink); cursor:pointer; }
+  .bar { height:10px; border-radius:99px; background:var(--line); overflow:hidden; } .bar > div { height:100%; background:var(--ok); }
+</style>
+</head>
+<body>
+  <h1>儲存空間檢查</h1>
+  <div class="muted">這個頁面只讀取、不會修改或刪除任何資料。</div>
+  <div class="card"><h2>目前網站來源</h2><div id="origin" class="muted"></div></div>
+  <div id="out"></div>
+  <div class="card"><button onclick="copyReport()">複製檢查結果</button> <span id="copyMsg" class="muted"></span></div>
+
+<script>
+const out = document.getElementById('out');
+const report = [];
+const kb = (n) => (n / 1024).toFixed(1) + ' KB';
+function card(title, nodes) {
+  const c = document.createElement('div'); c.className = 'card';
+  const h = document.createElement('h2'); h.textContent = title; c.appendChild(h);
+  nodes.forEach((n) => c.appendChild(typeof n === 'string' ? Object.assign(document.createElement('div'), { textContent: n }) : n));
+  out.appendChild(c);
+}
+function line(text, cls) { const d = document.createElement('div'); d.textContent = text; if (cls) d.className = cls; report.push(text); return d; }
+
+document.getElementById('origin').textContent = location.origin;
+report.push('來源：' + location.origin, 'UA：' + navigator.userAgent);
+
+// 1. localStorage 內容與大小
+let ls = null;
+try { ls = window.localStorage; ls.length; } catch (e) { ls = null; card('本機儲存（localStorage）', [line('無法存取：' + (e.name || e) + '。可能被瀏覽器設定阻擋（例如阻擋所有 Cookie 或無痕模式）。', 'bad')]); }
+
+if (ls) {
+  const rows = [];
+  let total = 0;
+  for (let i = 0; i < ls.length; i++) {
+    const k = ls.key(i), v = ls.getItem(k) || '';
+    rows.push({ k, size: (k.length + v.length) * 2 }); total += (k.length + v.length) * 2;
+  }
+  rows.sort((a, b) => b.size - a.size);
+  const LIMIT = 5 * 1024 * 1024; // 多數瀏覽器約 5 MB
+  const pct = Math.min(100, Math.round((total / LIMIT) * 100));
+  const bar = document.createElement('div'); bar.className = 'bar'; bar.innerHTML = '<div style="width:' + pct + '%"></div>';
+  const tbl = document.createElement('table');
+  tbl.innerHTML = '<tr><th>名稱</th><th>大小</th><th></th></tr>';
+  rows.forEach((r) => {
+    const tr = document.createElement('tr');
+    const td1 = document.createElement('td'); td1.textContent = r.k;
+    const td2 = document.createElement('td'); td2.textContent = kb(r.size);
+    const td3 = document.createElement('td'); const b = document.createElement('button'); b.textContent = '下載備份';
+    b.onclick = () => { const blob = new Blob([ls.getItem(r.k) || ''], { type: 'application/json' }); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = r.k.replace(/[^\w.-]/g, '_') + '.json'; document.body.appendChild(a); a.click(); a.remove(); };
+    td3.appendChild(b); tr.append(td1, td2, td3); tbl.appendChild(tr);
+    report.push('  ' + r.k + ' = ' + kb(r.size));
+  });
+  card('本機儲存內容（共 ' + rows.length + ' 項）', [line('合計約 ' + kb(total) + '，約占 5 MB 額度的 ' + pct + '%', pct >= 80 ? 'bad' : 'ok'), bar, tbl]);
+
+  // 2. 寫入測試
+  const res = [];
+  [1, 100, 500, 1000].forEach((n) => {
+    const key = '__check_' + n + '__';
+    try { ls.setItem(key, 'x'.repeat(n * 1024)); ls.removeItem(key); res.push(line('寫入 ' + n + ' KB：成功', 'ok')); }
+    catch (e) { try { ls.removeItem(key); } catch (_) {} res.push(line('寫入 ' + n + ' KB：失敗（' + (e.name || e) + '）', 'bad')); }
+  });
+  card('寫入測試（測完會自動清掉）', res);
+}
+
+// 3. 其他資訊
+(async () => {
+  const info = [line('Cookie 是否啟用：' + (navigator.cookieEnabled ? '是' : '否（會導致儲存失敗）'), navigator.cookieEnabled ? 'ok' : 'bad')];
+  try {
+    if (navigator.storage?.estimate) { const e = await navigator.storage.estimate(); info.push(line('此網站整體用量：' + ((e.usage || 0) / 1048576).toFixed(2) + ' MB／上限約 ' + ((e.quota || 0) / 1048576).toFixed(0) + ' MB')); }
+    else info.push(line('此瀏覽器不提供整體用量資訊'));
+  } catch (e) { info.push(line('讀取整體用量失敗：' + (e.name || e))); }
+  try {
+    if (indexedDB.databases) { const dbs = await indexedDB.databases(); info.push(line('IndexedDB 資料庫：' + (dbs.length ? dbs.map((d) => d.name).join('、') : '無'))); }
+    else info.push(line('IndexedDB：此瀏覽器不支援列出'));
+  } catch (e) { info.push(line('IndexedDB 檢查失敗：' + (e.name || e))); }
+  card('其他資訊', info);
+})();
+
+function copyReport() {
+  const text = report.join('\n'); const m = document.getElementById('copyMsg');
+  (navigator.clipboard?.writeText(text) || Promise.reject()).then(() => { m.textContent = '已複製'; }).catch(() => { m.textContent = '複製失敗，請直接截圖'; });
+}
+</script>
+</body>
+</html>
