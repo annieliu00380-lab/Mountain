@@ -288,7 +288,7 @@
               <span>✨ 台灣地圖點亮總覽</span>
             </h2>
             <p class="text-xs sm:text-sm text-muted mt-0.5">
-              匯入 GPX 軌跡後，走過的路線與山頭會在台灣地圖上發光並標註山名；目前為空白起點，等你匯入第一筆紀錄。
+              匯入 GPX 軌跡後，走過的路線與山頭會在台灣地圖上發光並標註山名；輸入相同手札代號即可跨裝置合併同步紀錄。
             </p>
           </div>
 
@@ -1037,6 +1037,7 @@
         await setDoc(ref, {
           updatedAt: new Date().toISOString(),
           customTitle: String(payload?.customTitle || ""),
+          deletedIds: Array.isArray(payload?.deletedIds) ? payload.deletedIds : [],
           records: compactRecords,
         });
         return true;
@@ -1072,6 +1073,7 @@
   ></script>
 
   <script>
+    // 全域儲存鍵名與同步設定常數
     const STORAGE_RECORDS_KEY = 'annies_mountain_climb_records_v1';
     const STORAGE_TITLE_KEY = 'annies_mountain_climb_custom_title_v1';
     const STORAGE_SYNC_CODE_KEY = 'annies_mountain_climb_sync_code_v1';
@@ -1083,9 +1085,11 @@
     const AUTO_SYNC_INTERVAL_MS = 10000;
     const FETCH_TIMEOUT_MS = 7000;
 
+    // 台灣地圖預設中心點與縮放層級
     const TAIWAN_CENTER = [23.75, 120.96];
     const TAIWAN_DEFAULT_ZOOM = 7;
 
+    // 內建台灣百岳與熱門中級山座標表
     const TAIWAN_PEAK_COORDS = {
       '玉山主峰': { lat: 23.4700, lon: 120.9573, ele: 3952, category: '百岳' },
       '玉山北峰': { lat: 23.4875, lon: 120.9597, ele: 3858, category: '百岳' },
@@ -1111,6 +1115,7 @@
       '大屯山': { lat: 25.1753, lon: 121.5200, ele: 1092, category: '中級山' },
     };
 
+    // 台灣島嶼輪廓向量座標
     const TAIWAN_ISLAND_POLYGON = [
       [25.2998, 121.6378],
       [25.1336, 121.9225],
@@ -1137,6 +1142,7 @@
       [25.2998, 121.6378],
     ];
 
+    // 台灣中央山脈與雪山山脈示意稜線
     const TAIWAN_RIDGE_LINES = [
       [
         [24.4581, 121.2603],
@@ -1154,7 +1160,9 @@
       ],
     ];
 
+    // 應用程式狀態變數
     window.hikeRecords = [];
+    let deletedRecordIds = [];
     let currentSyncCode = '';
     let activeCloudEndpointIndex = 0;
     let autoSyncTimerId = null;
@@ -1165,6 +1173,7 @@
     let mapLayerMode = 0;
     let toastTimer = null;
 
+    // Leaflet 地圖圖層實例
     let leafletMap = null;
     let vectorOverlayGroup = null;
     let trailsOverlayGroup = null;
@@ -1172,6 +1181,7 @@
     let osmTileLayer = null;
     let topoTileLayer = null;
 
+    // 清理並標準化同步代號
     function sanitizeSyncCode(raw) {
       return String(raw || '')
         .trim()
@@ -1179,6 +1189,7 @@
         .replace(/[^a-z0-9_-]/g, '');
     }
 
+    // 更新同步狀態徽章文字
     function updateSyncStatusBadge(customText) {
       const badge = document.getElementById('syncStatusBadge');
       if (!badge) return;
@@ -1196,6 +1207,7 @@
       }
     }
 
+    // 初始化同步代號狀態
     function initSyncCodeState() {
       let savedCode = '';
       try {
@@ -1211,6 +1223,7 @@
       updateSyncStatusBadge();
     }
 
+    // 套用自訂主標題至畫面與網頁標題
     function applyCustomTitle(titleText) {
       const clean = String(titleText || '').trim() || DEFAULT_APP_TITLE;
       const titleEl = document.getElementById('appCustomTitle');
@@ -1220,6 +1233,7 @@
       document.title = `${clean}｜台灣爬山紀念 App`;
     }
 
+    // 初始化自訂主標題
     function initCustomTitle() {
       let savedTitle = '';
       try {
@@ -1230,6 +1244,7 @@
       applyCustomTitle(savedTitle || DEFAULT_APP_TITLE);
     }
 
+    // 開啟自訂主標題視窗
     function openTitleEditor() {
       const current = document.getElementById('appCustomTitle')?.textContent?.trim() || DEFAULT_APP_TITLE;
       const input = document.getElementById('customTitleInput');
@@ -1239,10 +1254,12 @@
       document.getElementById('titleEditorModal')?.classList.remove('hidden');
     }
 
+    // 關閉自訂主標題視窗
     function closeTitleEditor() {
       document.getElementById('titleEditorModal')?.classList.add('hidden');
     }
 
+    // 儲存自訂主標題
     function saveCustomTitle() {
       const input = document.getElementById('customTitleInput');
       const nextTitle = String(input?.value || '').trim() || DEFAULT_APP_TITLE;
@@ -1257,6 +1274,7 @@
       showToast(`已更新主標題為「${nextTitle}」`, 'success');
     }
 
+    // 還原預設主標題
     function resetDefaultTitle() {
       try {
         localStorage.removeItem(STORAGE_TITLE_KEY);
@@ -1271,6 +1289,7 @@
       showToast('已還原預設主標題', 'info');
     }
 
+    // 填入內建台灣山岳清單至 datalist
     function populateMountainDatalist() {
       const datalist = document.getElementById('taiwanPeaksDatalist');
       if (!datalist) return;
@@ -1279,6 +1298,7 @@
         .join('');
     }
 
+    // 設定爬山日期預設值為今天
     function setDefaultHikeDate() {
       const dateInput = document.getElementById('hikeDateInput');
       if (dateInput && !dateInput.value) {
@@ -1286,6 +1306,7 @@
       }
     }
 
+    // 從本機讀取紀錄
     function loadRecordsFromStorage() {
       try {
         const raw = localStorage.getItem(STORAGE_RECORDS_KEY);
@@ -1301,6 +1322,7 @@
       }
     }
 
+    // 儲存紀錄至本機並觸發同步
     function saveRecordsToStorage() {
       try {
         localStorage.setItem(STORAGE_RECORDS_KEY, JSON.stringify(window.hikeRecords || []));
@@ -1313,6 +1335,7 @@
       }
     }
 
+    // 頁面載入完成初始化
     window.addEventListener('DOMContentLoaded', () => {
       try {
         initCustomTitle();
@@ -1333,6 +1356,8 @@
         showToast(`初始化錯誤：${err.message}`, 'error');
       }
     });
+
+    // 取得同步端點網址與金鑰
     function getCloudBucketUrl(code, endpointIndex = activeCloudEndpointIndex) {
       const clean = sanitizeSyncCode(code);
       const base = CLOUD_SYNC_ENDPOINTS[endpointIndex] || CLOUD_SYNC_ENDPOINTS[0];
@@ -1355,29 +1380,36 @@
       };
     }
 
+    // 計算同步資料指紋，用於判斷本機與雲端紀錄是否已有變動
     function computePayloadFingerprint(payload) {
       const records = Array.isArray(payload?.records) ? payload.records : [];
+      const deleted = Array.isArray(payload?.deletedIds) ? payload.deletedIds : deletedRecordIds;
       const title = String(payload?.customTitle || '');
-      const idsAndDates = records
-        .map((r) => `${r.id}:${r.date || ''}:${r.mountainName || ''}:${r.distanceKm || 0}:${r.elevationGainM || 0}`)
+      const idsAndSummary = records
+        .map((r) => `${r.id}:${r.date || ''}:${r.mountainName || ''}:${Number(r.distanceKm || 0).toFixed(2)}:${Number(r.elevationGainM || 0)}:${Array.isArray(r.points) ? r.points.length : 0}`)
+        .sort()
         .join('|');
-      return `${title}::${records.length}::${idsAndDates}`;
+      return `${title}::${records.length}::${deleted.slice().sort().join(',')}::${idsAndSummary}`;
     }
 
-    // 依紀錄 id 合併本機與雲端紀錄，避免兩端同時新增時互相覆蓋
-    function mergeRecordsById(localList, cloudList) {
+    // 依紀錄 id 合併本機與雲端紀錄，並排除已刪除紀錄
+    function mergeRecordsById(localList, cloudList, remoteDeletedIds = []) {
+      const deletedSet = new Set([
+        ...(Array.isArray(deletedRecordIds) ? deletedRecordIds : []),
+        ...(Array.isArray(remoteDeletedIds) ? remoteDeletedIds : []),
+      ]);
       const map = new Map();
       const safeLocal = Array.isArray(localList) ? localList : [];
       const safeCloud = Array.isArray(cloudList) ? cloudList : [];
 
       safeCloud.forEach((rec) => {
-        if (rec && rec.id) {
+        if (rec && rec.id && !deletedSet.has(String(rec.id))) {
           map.set(String(rec.id), rec);
         }
       });
 
       safeLocal.forEach((rec) => {
-        if (rec && rec.id) {
+        if (rec && rec.id && !deletedSet.has(String(rec.id))) {
           const key = String(rec.id);
           const existing = map.get(key);
           if (!existing) {
@@ -1398,6 +1430,7 @@
       });
     }
 
+    // 啟動即時監聽與背景定時同步
     function startAutoSyncLoop() {
       stopAutoSyncLoop();
       if (!currentSyncCode) return;
@@ -1407,9 +1440,12 @@
           if (window.cloudSyncProvider && typeof window.cloudSyncProvider.subscribeJournal === 'function') {
             await window.cloudSyncProvider.subscribeJournal(currentSyncCode, (remoteData) => {
               if (!remoteData || !Array.isArray(remoteData.records)) return;
-              const merged = mergeRecordsById(window.hikeRecords, remoteData.records);
+              const remoteDeleted = Array.isArray(remoteData?.deletedIds) ? remoteData.deletedIds : [];
+              deletedRecordIds = Array.from(new Set([...deletedRecordIds, ...remoteDeleted]));
+              const merged = mergeRecordsById(window.hikeRecords, remoteData.records, deletedRecordIds);
               const fp = computePayloadFingerprint({
                 customTitle: remoteData.customTitle || '',
+                deletedIds: deletedRecordIds,
                 records: merged,
               });
               if (fp !== lastSyncedFingerprint || merged.length !== window.hikeRecords.length) {
@@ -1442,6 +1478,7 @@
       }, AUTO_SYNC_INTERVAL_MS);
     }
 
+    // 停止背景定時同步
     function stopAutoSyncLoop() {
       if (autoSyncTimerId) {
         clearInterval(autoSyncTimerId);
@@ -1449,6 +1486,7 @@
       }
     }
 
+    // 套用同步代號並立即拉取合併
     async function applySyncCodeAndPull() {
       const input = document.getElementById('syncCodeInput');
       const raw = input?.value || '';
@@ -1473,6 +1511,7 @@
       await pullFromCloudSync(false);
     }
 
+    // 帶逾時機制的 fetch 包裝
     async function fetchWithTimeout(url, options = {}, timeoutMs = FETCH_TIMEOUT_MS) {
       const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
       const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
@@ -1486,6 +1525,7 @@
       }
     }
 
+    // 讀取雲端紀錄
     async function fetchCloudRecord(code, endpointIndex) {
       if (window.cloudSyncProvider && window.cloudSyncProvider.isAvailable()) {
         return await window.cloudSyncProvider.readJournal(code);
@@ -1533,6 +1573,7 @@
       return { exists: true, data: parsed };
     }
 
+    // 寫入雲端紀錄
     async function writeCloudRecord(code, payloadObj, endpointIndex) {
       if (window.cloudSyncProvider && window.cloudSyncProvider.isAvailable()) {
         return await window.cloudSyncProvider.writeJournal(code, payloadObj);
@@ -1574,6 +1615,7 @@
       return true;
     }
 
+    // 從雲端拉取並合併紀錄
     async function pullFromCloudSync(silent = false) {
       if (!currentSyncCode) return;
       if (!silent) {
@@ -1588,7 +1630,6 @@
 
           if (!result.exists) {
             await pushToCloudSync();
-            await pullFromCloudSync(true);
             updateSyncStatusBadge();
             if (!silent) {
               showToast(`已建立雲端手札代號「${currentSyncCode}」並同步目前紀錄`, 'success');
@@ -1600,9 +1641,12 @@
           const cloudRecords = Array.isArray(cloudPayload?.records) ? cloudPayload.records : null;
 
           if (cloudRecords) {
-            const mergedRecords = mergeRecordsById(window.hikeRecords, cloudRecords);
+            const remoteDeleted = Array.isArray(cloudPayload?.deletedIds) ? cloudPayload.deletedIds : [];
+            deletedRecordIds = Array.from(new Set([...deletedRecordIds, ...remoteDeleted]));
+            const mergedRecords = mergeRecordsById(window.hikeRecords, cloudRecords, deletedRecordIds);
             const mergedPayload = {
               ...cloudPayload,
+              deletedIds: deletedRecordIds,
               records: mergedRecords,
             };
             const nextFingerprint = computePayloadFingerprint(mergedPayload);
@@ -1627,7 +1671,7 @@
               }
 
               renderAll();
-              if (mergedRecords.length > cloudRecords.length || !silent) {
+              if (mergedRecords.length !== cloudRecords.length || !silent) {
                 await writeCloudRecord(currentSyncCode, mergedPayload, idx);
               }
 
@@ -1654,12 +1698,14 @@
       }
     }
 
+    // 推送目前本機紀錄至雲端
     async function pushToCloudSync() {
       if (!currentSyncCode) return;
       const currentTitle = document.getElementById('appCustomTitle')?.textContent?.trim() || DEFAULT_APP_TITLE;
       const payload = {
         updatedAt: new Date().toISOString(),
         customTitle: currentTitle,
+        deletedIds: deletedRecordIds,
         records: Array.isArray(window.hikeRecords) ? window.hikeRecords : [],
       };
       const fp = computePayloadFingerprint(payload);
@@ -1679,6 +1725,7 @@
       updateSyncStatusBadge('⚠️ 雲端推送失敗（已存於本機）');
     }
 
+    // 初始化 Leaflet 台灣地圖與底圖圖層
     function initTaiwanMap() {
       const mapContainer = document.getElementById('taiwanMap');
       if (!mapContainer || typeof L === 'undefined') {
@@ -1737,6 +1784,7 @@
       }, 150);
     }
 
+    // 套用目前選定的地圖底圖模式
     function applyMapLayerMode() {
       const labelEl = document.getElementById('mapLayerModeLabel');
       if (!leafletMap) return;
@@ -1759,18 +1807,21 @@
       }
     }
 
+    // 循環切換底圖模式
     function cycleMapLayerMode() {
       mapLayerMode = (mapLayerMode + 1) % 3;
       applyMapLayerMode();
       showToast('已切換地圖底圖模式', 'info');
     }
 
+    // 縮放回全台灣總覽
     function fitTaiwanOverview() {
       if (!leafletMap) return;
       leafletMap.setView(TAIWAN_CENTER, TAIWAN_DEFAULT_ZOOM);
       leafletMap.invalidateSize();
     }
 
+    // 繪製地圖上的 GPX 軌跡與發光山頭標記
     function renderMapOverlays() {
       if (!leafletMap || !trailsOverlayGroup || !peaksOverlayGroup || typeof L === 'undefined') return;
 
@@ -1863,6 +1914,7 @@
       renderLitPeaksChips(Array.from(litPeaksMap.values()));
     }
 
+    // 解析紀錄對應的山頭座標
     function resolvePeakCoordinate(record) {
       if (
         record.peakCoord &&
@@ -1906,6 +1958,7 @@
       return null;
     }
 
+    // 將地圖視角聚焦至指定紀錄
     function focusRecordOnMap(recordId, shouldSwitchTab = true) {
       const rec = window.hikeRecords.find((r) => r.id === recordId);
       if (!rec) return;
@@ -1936,6 +1989,7 @@
       }, 120);
     }
 
+    // 計算兩點球面距離（公里）
     function haversineDistanceKm(lat1, lon1, lat2, lon2) {
       const R = 6371;
       const toRad = (deg) => (deg * Math.PI) / 180;
@@ -1951,6 +2005,7 @@
       return R * c;
     }
 
+    // 從山名或軌跡座標比對內建山頭
     function matchPeakFromNameOrCoords(rawName, points) {
       const cleanName = (rawName || '').trim();
       for (const [peakName, coord] of Object.entries(TAIWAN_PEAK_COORDS)) {
@@ -2000,6 +2055,7 @@
       };
     }
 
+    // 解析 GPX XML 文字並計算距離與爬升高度
     function parseGpxText(xmlString, fileName = 'track.gpx') {
       const cleanedXml = String(xmlString || '').replace(/^\uFEFF/, '').trim();
       if (!cleanedXml) {
@@ -2147,6 +2203,7 @@
       };
     }
 
+    // 批次匯入多個 GPX 檔案
     async function importGpxFilesBatch(fileList) {
       const files = Array.from(fileList || []);
       if (files.length === 0) return;
@@ -2205,6 +2262,7 @@
       }
     }
 
+    // 產生範例名山 GPX XML
     function buildPresetGpxXml(presetKey) {
       const presets = {
         yushan: {
@@ -2274,16 +2332,19 @@ ${trkpts}
       return { xml, fileName: p.fileName };
     }
 
+    // 匯入範例名山 GPX
     async function importPresetMountainGpx(presetKey) {
       const { xml, fileName } = buildPresetGpxXml(presetKey);
       const file = new File([xml], fileName, { type: 'application/gpx+xml' });
       await importGpxFilesBatch([file]);
     }
 
+    // 切換貼上 GPX 抽屜顯示狀態
     function togglePasteGpxDrawer() {
       document.getElementById('pasteGpxDrawer')?.classList.toggle('hidden');
     }
 
+    // 解析貼上的 GPX 文字並匯入紀錄
     async function importPastedGpxText() {
       const textarea = document.getElementById('rawGpxPasteTextarea');
       const rawText = (textarea?.value || '').trim();
@@ -2323,6 +2384,7 @@ ${trkpts}
       }
     }
 
+    // 綁定表單、檔案選擇、視窗焦點與跨分頁事件
     function bindEvents() {
       document.getElementById('singleGpxInput')?.addEventListener('change', async (e) => {
         const file = e.target.files?.[0];
@@ -2428,130 +2490,20 @@ ${trkpts}
           pullFromCloudSync(true);
         }
       });
-    }
 
-    function exportBackupJson() {
-      try {
-        const currentTitle = document.getElementById('appCustomTitle')?.textContent?.trim() || DEFAULT_APP_TITLE;
-        const payload = {
-          app: "Annie's Mountain Climb",
-          version: 1,
-          exportedAt: new Date().toISOString(),
-          customTitle: currentTitle,
-          records: Array.isArray(window.hikeRecords) ? window.hikeRecords : [],
-        };
-
-        const jsonStr = JSON.stringify(payload, null, 2);
-        const blob = new Blob([jsonStr], { type: 'application/json;charset=utf-8' });
-        const url = URL.createObjectURL(blob);
-        const dateStamp = new Date().toISOString().slice(0, 10);
-        const link = document.createElement('a');
-        link.href = url;
-        link.download = `annies-mountain-climb-backup-${dateStamp}.json`;
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
-        setTimeout(() => URL.revokeObjectURL(url), 1000);
-
-        showToast(`已匯出 ${payload.records.length} 筆紀錄的備份檔`, 'success');
-      } catch (err) {
-        console.error('匯出備份失敗:', err);
-        showToast(`匯出備份失敗：${err.message}`, 'error');
-      }
-    }
-
-    async function importBackupJsonFile(file) {
-      try {
-        const rawText = await file.text();
-        const parsed = JSON.parse(rawText);
-        const rawRecords = Array.isArray(parsed)
-          ? parsed
-          : Array.isArray(parsed?.records)
-            ? parsed.records
-            : null;
-
-        if (!rawRecords) {
-          throw new Error('備份檔格式不正確，找不到爬山紀錄陣列');
+      window.addEventListener('storage', (event) => {
+        if (event.key === STORAGE_RECORDS_KEY) {
+          loadRecordsFromStorage();
+          renderAll();
+        } else if (event.key === STORAGE_TITLE_KEY) {
+          initCustomTitle();
+        } else if (event.key === STORAGE_SYNC_CODE_KEY) {
+          initSyncCodeState();
         }
-
-        const sanitizedRecords = rawRecords
-          .filter((item) => item && typeof item === 'object')
-          .map((item, idx) => ({
-            id: String(item.id || `backup-${Date.now()}-${idx}`),
-            mountainName: String(item.mountainName || item.matchedPeakName || '未命名山岳').trim(),
-            category: String(item.category || '百岳').trim(),
-            matchedPeakName: String(item.matchedPeakName || '').trim(),
-            peakElevation: item.peakElevation ? Number(item.peakElevation) : null,
-            date: String(item.date || new Date().toISOString().slice(0, 10)),
-            companions: String(item.companions || ''),
-            notes: String(item.notes || ''),
-            distanceKm: Number(item.distanceKm) || 0,
-            elevationGainM: Number(item.elevationGainM) || 0,
-            photos: Array.isArray(item.photos) ? item.photos.slice(0, 3) : [],
-            peakCoord:
-              item.peakCoord &&
-              Number.isFinite(Number(item.peakCoord.lat)) &&
-              Number.isFinite(Number(item.peakCoord.lon))
-                ? {
-                    lat: Number(item.peakCoord.lat),
-                    lon: Number(item.peakCoord.lon),
-                    ele: item.peakCoord.ele ? Number(item.peakCoord.ele) : null,
-                  }
-                : null,
-            points: Array.isArray(item.points) ? item.points : [],
-          }));
-
-        if (parsed && !Array.isArray(parsed) && typeof parsed.customTitle === 'string' && parsed.customTitle.trim()) {
-          const restoredTitle = parsed.customTitle.trim();
-          try {
-            localStorage.setItem(STORAGE_TITLE_KEY, restoredTitle);
-          } catch (e) {}
-          applyCustomTitle(restoredTitle);
-        }
-
-        window.hikeRecords = sanitizedRecords;
-        saveRecordsToStorage();
-        renderAll();
-        fitTaiwanOverview();
-        showToast(`已還原 ${sanitizedRecords.length} 筆爬山紀錄與點亮狀態`, 'success');
-      } catch (err) {
-        console.error('還原備份失敗:', err);
-        showToast(`還原備份失敗：${err.message}`, 'error');
-      }
-    }
-
-    function readAndCompressImage(file, maxDim = 960, quality = 0.78) {
-      return new Promise((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => {
-          const img = new Image();
-          img.onload = () => {
-            let { width, height } = img;
-            if (width > maxDim || height > maxDim) {
-              if (width >= height) {
-                height = Math.round((height * maxDim) / width);
-                width = maxDim;
-              } else {
-                width = Math.round((width * maxDim) / height);
-                height = maxDim;
-              }
-            }
-
-            const canvas = document.createElement('canvas');
-            canvas.width = width;
-            canvas.height = height;
-            const ctx = canvas.getContext('2d');
-            ctx.drawImage(img, 0, 0, width, height);
-            resolve(canvas.toDataURL('image/jpeg', quality));
-          };
-          img.onerror = () => reject(new Error('圖片讀取失敗'));
-          img.src = String(reader.result || '');
-        };
-        reader.onerror = () => reject(new Error('檔案讀取失敗'));
-        reader.readAsDataURL(file);
       });
     }
 
+    // 渲染草稿照片預覽格
     function renderPhotoDraftGrid() {
       const grid = document.getElementById('photoPreviewGrid');
       const countLabel = document.getElementById('photoCountLabel');
@@ -2590,11 +2542,13 @@ ${trkpts}
         .join('');
     }
 
+    // 移除單張草稿照片
     function removeDraftPhoto(index) {
       draftPhotos.splice(index, 1);
       renderPhotoDraftGrid();
     }
 
+    // 清除所有草稿照片
     function clearPhotoDrafts() {
       draftPhotos = [];
       const input = document.getElementById('photoUploadInput');
@@ -2602,6 +2556,7 @@ ${trkpts}
       renderPhotoDraftGrid();
     }
 
+    // 處理新增爬山紀錄表單送出
     function handleClimbFormSubmit() {
       const mountainName = (document.getElementById('mountainNameInput')?.value || '').trim();
       const hikeDate = (document.getElementById('hikeDateInput')?.value || '').trim();
@@ -2656,6 +2611,7 @@ ${trkpts}
       showToast(`已打卡儲存「${mountainName}」（${resolvedCategory}）！`, 'success');
     }
 
+    // 重設新增紀錄表單
     function resetClimbForm() {
       document.getElementById('climbForm')?.reset();
       draftGpxData = null;
@@ -2670,6 +2626,7 @@ ${trkpts}
       clearPhotoDrafts();
     }
 
+    // 切換主分頁
     function switchTab(tabName) {
       currentActiveTab = tabName;
 
@@ -2702,6 +2659,7 @@ ${trkpts}
       }
     }
 
+    // 切換手機版寬度預覽框
     function toggleMobilePreviewMode() {
       const mainEl = document.getElementById('mainContainer');
       const headerEl = document.getElementById('headerInner');
@@ -2718,6 +2676,7 @@ ${trkpts}
       }, 150);
     }
 
+    // 重新渲染所有畫面區塊
     function renderAll() {
       renderStats();
       renderMapOverlays();
@@ -2725,6 +2684,7 @@ ${trkpts}
       renderJournalCards();
     }
 
+    // 渲染統計摘要數字
     function renderStats() {
       const records = window.hikeRecords || [];
       const totalClimbs = records.length;
@@ -2747,6 +2707,7 @@ ${trkpts}
       document.getElementById('statLitPeaks').textContent = String(litNames.size);
     }
 
+    // 渲染已點亮山頭標籤列
     function renderLitPeaksChips(litPeaks) {
       const container = document.getElementById('litPeaksChips');
       if (!container) return;
@@ -2771,6 +2732,7 @@ ${trkpts}
         .join('');
     }
 
+    // 渲染近期爬山軌跡清單
     function renderRecentTrails() {
       const container = document.getElementById('recentTrailsContainer');
       if (!container) return;
@@ -2820,6 +2782,7 @@ ${trkpts}
         .join('');
     }
 
+    // 渲染登山紀念冊卡片
     function renderJournalCards() {
       const container = document.getElementById('journalCardsContainer');
       if (!container) return;
@@ -2931,6 +2894,7 @@ ${trkpts}
         .join('');
     }
 
+    // 開啟編輯紀錄視窗
     function openEditRecordModal(recordId) {
       const rec = (window.hikeRecords || []).find((r) => r.id === recordId);
       if (!rec) {
@@ -2949,10 +2913,12 @@ ${trkpts}
       document.getElementById('editRecordModal')?.classList.remove('hidden');
     }
 
+    // 關閉編輯紀錄視窗
     function closeEditRecordModal() {
       document.getElementById('editRecordModal')?.classList.add('hidden');
     }
 
+    // 儲存編輯後的爬山紀錄
     function handleEditRecordSubmit() {
       const recordId = document.getElementById('editRecordIdInput')?.value || '';
       const idx = (window.hikeRecords || []).findIndex((r) => r.id === recordId);
@@ -2996,6 +2962,7 @@ ${trkpts}
       showToast(`已更新「${mountainName}」紀錄`, 'success');
     }
 
+    // 開啟照片放大檢視燈箱
     function openPhotoLightbox(url, caption = '山行照片') {
       const modal = document.getElementById('photoLightboxModal');
       const img = document.getElementById('photoLightboxImg');
@@ -3007,6 +2974,7 @@ ${trkpts}
       modal.classList.remove('hidden');
     }
 
+    // 關閉照片放大檢視燈箱
     function closePhotoLightbox() {
       const modal = document.getElementById('photoLightboxModal');
       const img = document.getElementById('photoLightboxImg');
@@ -3014,6 +2982,7 @@ ${trkpts}
       if (img) img.src = '';
     }
 
+    // 顯示非阻塞式提示訊息框
     function showToast(message, type = 'info') {
       const banner = document.getElementById('toastBanner');
       if (!banner) return;
@@ -3039,18 +3008,29 @@ ${trkpts}
       }, 3600);
     }
 
+    // 刪除單筆紀錄並記錄刪除 id
     function deleteRecord(recordId) {
-      window.hikeRecords = window.hikeRecords.filter((r) => r.id !== recordId);
+      const cleanId = String(recordId || '');
+      if (cleanId && !deletedRecordIds.includes(cleanId)) {
+        deletedRecordIds.push(cleanId);
+      }
+      window.hikeRecords = window.hikeRecords.filter((r) => String(r.id) !== cleanId);
       saveRecordsToStorage();
       renderAll();
       showToast('已刪除該筆爬山紀錄', 'info');
     }
 
+    // 清空所有紀錄並記錄已刪除 id
     function clearAllRecords() {
       if (!window.hikeRecords.length) {
         showToast('目前沒有任何紀錄可清空', 'info');
         return;
       }
+      window.hikeRecords.forEach((r) => {
+        if (r && r.id && !deletedRecordIds.includes(String(r.id))) {
+          deletedRecordIds.push(String(r.id));
+        }
+      });
       window.hikeRecords = [];
       saveRecordsToStorage();
       renderAll();
@@ -3058,6 +3038,96 @@ ${trkpts}
       showToast('已清空所有爬山紀錄與點亮狀態', 'info');
     }
 
+    // 匯出 JSON 備份檔
+    function exportBackupJson() {
+      try {
+        const backupData = {
+          app: DEFAULT_APP_TITLE,
+          exportedAt: new Date().toISOString(),
+          customTitle: document.getElementById('appCustomTitle')?.textContent?.trim() || DEFAULT_APP_TITLE,
+          records: window.hikeRecords || [],
+        };
+        const blob = new Blob([JSON.stringify(backupData, null, 2)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `mountain-climb-backup-${new Date().toISOString().slice(0, 10)}.json`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+        showToast('已匯出 JSON 備份檔', 'success');
+      } catch (err) {
+        showToast(`匯出備份失敗：${err.message}`, 'error');
+      }
+    }
+
+    // 還原並合併 JSON 備份檔
+    async function importBackupJsonFile(file) {
+      try {
+        const text = await file.text();
+        const parsed = JSON.parse(text);
+        const importedRecords = Array.isArray(parsed?.records)
+          ? parsed.records
+          : Array.isArray(parsed)
+          ? parsed
+          : [];
+
+        if (importedRecords.length === 0) {
+          showToast('備份檔中找不到有效的爬山紀錄', 'warning');
+          return;
+        }
+
+        deletedRecordIds = [];
+        window.hikeRecords = mergeRecordsById(window.hikeRecords, importedRecords, []);
+        if (typeof parsed?.customTitle === 'string' && parsed.customTitle.trim()) {
+          const title = parsed.customTitle.trim();
+          try {
+            localStorage.setItem(STORAGE_TITLE_KEY, title);
+          } catch (e) {}
+          applyCustomTitle(title);
+        }
+        saveRecordsToStorage();
+        renderAll();
+        showToast(`已還原並合併 ${importedRecords.length} 筆備份紀錄`, 'success');
+      } catch (err) {
+        showToast(`還原備份失敗：${err.message}`, 'error');
+      }
+    }
+
+    // 讀取並壓縮上傳照片
+    function readAndCompressImage(file, maxSize = 960, quality = 0.78) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => {
+          const img = new Image();
+          img.onload = () => {
+            let { width, height } = img;
+            if (width > maxSize || height > maxSize) {
+              if (width >= height) {
+                height = Math.round((height * maxSize) / width);
+                width = maxSize;
+              } else {
+                width = Math.round((width * maxSize) / height);
+                height = maxSize;
+              }
+            }
+            const canvas = document.createElement('canvas');
+            canvas.width = width;
+            canvas.height = height;
+            const ctx = canvas.getContext('2d');
+            ctx.drawImage(img, 0, 0, width, height);
+            resolve(canvas.toDataURL('image/jpeg', quality));
+          };
+          img.onerror = () => reject(new Error('圖片載入失敗'));
+          img.src = String(reader.result || '');
+        };
+        reader.onerror = () => reject(new Error('讀取照片檔案失敗'));
+        reader.readAsDataURL(file);
+      });
+    }
+
+    // 檢查目前環境與儲存狀態
     function runDomainDiagnostics() {
       const hasLeaflet = typeof L !== 'undefined';
       const hasTailwind = typeof tailwind !== 'undefined';
@@ -3082,6 +3152,7 @@ ${trkpts}
       showToast(summary, hasLeaflet && storageOk ? 'info' : 'warning');
     }
 
+    // HTML 字元跳脫
     function escapeHtml(str) {
       return String(str ?? '')
         .replace(/&/g, '&amp;')
@@ -3091,6 +3162,7 @@ ${trkpts}
         .replace(/'/g, '&#39;');
     }
 
+    // JavaScript 單引號字串跳脫
     function escapeJsSingleQuote(str) {
       return String(str ?? '')
         .replace(/\\/g, '\\\\')
@@ -3100,6 +3172,7 @@ ${trkpts}
   </script>
 </body>
 </html>
+
 
 
 
