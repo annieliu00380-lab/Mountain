@@ -11,36 +11,36 @@
   <link
     href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;700&display=swap"
     rel="stylesheet"
-  />
-
-  <!-- Tailwind CSS CDN -->
-  <script src="https://cdn.tailwindcss.com"></script>
-  <script>
-    tailwind.config = {
-      theme: {
-        extend: {
-          fontFamily: {
-            sans: ['"Noto Sans TC"', 'Inter', 'system-ui', 'sans-serif'],
-          },
-          colors: {
-            forest: '#1E3F20',
-            forestDark: '#142B15',
-            moss: '#3A6B35',
-            sage: '#7A9A7E',
-            warmBg: '#F6F3EC',
-            cardBg: '#FFFDF9',
-            amberGlow: '#F59E0B',
-            amberSoft: '#FEF3C7',
-            ink: '#1F2924',
-            muted: '#5C6B62',
-            borderTone: '#E3DDD0',
-          },
-          boxShadow: {
-            soft: '0 10px 30px -10px rgba(30, 63, 32, 0.12)',
-            glowAmber: '0 0 18px rgba(245, 158, 11, 0.65)',
-          },
-        },
-      },
+    // 台灣主要山岳座標參考表（含百岳與常見中級山/郊山，用於名稱自動匹配與山頭點亮定位）
+    const TAIWAN_PEAK_COORDS = {
+      '玉山主峰': { lat: 23.4700, lon: 120.9573, ele: 3952, category: '百岳' },
+      '玉山北峰': { lat: 23.4875, lon: 120.9597, ele: 3858, category: '百岳' },
+      '玉山前峰': { lat: 23.4870, lon: 120.9355, ele: 3239, category: '百岳' },
+      '雪山主峰': { lat: 24.3833, lon: 121.2314, ele: 3886, category: '百岳' },
+      '雪山東峰': { lat: 24.3958, lon: 121.2672, ele: 3201, category: '百岳' },
+      '合歡主峰': { lat: 24.1419, lon: 121.2725, ele: 3417, category: '百岳' },
+      '合歡北峰': { lat: 24.1819, lon: 121.2836, ele: 3422, category: '百岳' },
+      '合歡東峰': { lat: 24.1436, lon: 121.2817, ele: 3421, category: '百岳' },
+      '南湖大山': { lat: 24.3642, lon: 121.4419, ele: 3742, category: '百岳' },
+      '中央尖山': { lat: 24.3422, lon: 121.4714, ele: 3705, category: '百岳' },
+      '奇萊主峰': { lat: 24.1097, lon: 121.3317, ele: 3560, category: '百岳' },
+      '奇萊北峰': { lat: 24.1228, lon: 121.3328, ele: 3607, category: '百岳' },
+      '北大武山': { lat: 22.6258, lon: 120.7636, ele: 3092, category: '百岳' },
+      '嘉明湖': { lat: 23.2939, lon: 121.0222, ele: 3310, category: '百岳' },
+      '向陽山': { lat: 23.2850, lon: 121.0053, ele: 3603, category: '百岳' },
+      '大霸尖山': { lat: 24.4581, lon: 121.2603, ele: 3492, category: '百岳' },
+      '阿里山': { lat: 23.5100, lon: 120.8003, ele: 2216, category: '中級山' },
+      '七星山主峰': { lat: 25.1704, lon: 121.5535, ele: 1120, category: '中級山' },
+      '大屯山主峰': { lat: 25.1753, lon: 121.5206, ele: 1092, category: '中級山' },
+      '陽明山': { lat: 25.1704, lon: 121.5535, ele: 1120, category: '中級山' },
+      '鳶嘴山': { lat: 24.2539, lon: 120.9464, ele: 2180, category: '中級山' },
+      '稍來山': { lat: 24.2625, lon: 120.9606, ele: 2307, category: '中級山' },
+      '加里山': { lat: 24.4525, lon: 121.0158, ele: 2220, category: '中級山' },
+      '大凍山': { lat: 23.3372, lon: 120.5008, ele: 1241, category: '中級山' },
+      '關仔嶺大凍山': { lat: 23.3372, lon: 120.5008, ele: 1241, category: '中級山' },
+      '北大屯山': { lat: 25.1847, lon: 121.5314, ele: 890, category: '郊山' },
+      '向天山': { lat: 25.1914, lon: 121.5122, ele: 949, category: '郊山' },
+      '皇帝殿': { lat: 24.9806, lon: 121.6378, ele: 593, category: '郊山' },
     };
   </script>
 
@@ -528,18 +528,91 @@
         <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div class="space-y-1.5">
             <label for="mountainNameInput" class="block text-sm font-semibold text-forest">
-              2. 山岳名稱 <span class="text-red-600">*</span>
+              2. 山岳名稱（百岳 / 中級山 / 郊山） <span class="text-red-600">*</span>
             </label>
             <input
               id="mountainNameInput"
               type="text"
               list="taiwanPeaksDatalist"
               required
-              placeholder="例如：玉山主峰、合歡北峰"
+              placeholder="例如：七星山主峰、加里山、玉山主峰"
               class="w-full px-3.5 py-2.5 rounded-xl border border-borderTone bg-white text-sm focus:outline-none focus:ring-2 focus:ring-moss"
             />
             <datalist id="taiwanPeaksDatalist"></datalist>
           </div>
+
+          <div class="space-y-1.5">
+            <label for="hikeDateInput" class="block text-sm font-semibold text-forest">
+              3. 爬山日期 <span class="text-red-600">*</span>
+            </label>
+            <input
+              id="hikeDateInput"
+              type="date"
+              required
+              class="w-full px-3.5 py-2.5 rounded-xl border border-borderTone bg-white text-sm focus:outline-none focus:ring-2 focus:ring-moss"
+            />
+          </div>
+
+          <div class="space-y-1.5">
+            <label for="companionsInput" class="block text-sm font-semibold text-forest">
+              4. 同行夥伴
+            </label>
+            <input
+              id="companionsInput"
+              type="text"
+              placeholder="例如：Annie、阿哲、小涵"
+              class="w-full px-3.5 py-2.5 rounded-xl border border-borderTone bg-white text-sm focus:outline-none focus:ring-2 focus:ring-moss"
+            />
+          </div>
+        </div>
+
+        <!-- 山岳類型與無 GPX 座標打卡設定 -->
+        <div class="p-3.5 rounded-2xl bg-warmBg/80 border border-borderTone space-y-3">
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div class="space-y-1">
+              <label for="mountainCategorySelect" class="block text-xs font-semibold text-forest">
+                山岳類型（可自由分類）
+              </label>
+              <select
+                id="mountainCategorySelect"
+                class="w-full px-3 py-2 rounded-xl border border-borderTone bg-white text-sm focus:outline-none focus:ring-2 focus:ring-moss"
+              >
+                <option value="中級山">中級山（非百岳）</option>
+                <option value="百岳">百岳</option>
+                <option value="郊山">郊山 / 步道</option>
+              </select>
+            </div>
+
+            <div class="space-y-1">
+              <label for="manualLatInput" class="block text-xs font-semibold text-forest">
+                打卡緯度（無 GPX 且非內建山頭時可填）
+              </label>
+              <input
+                id="manualLatInput"
+                type="number"
+                step="0.0001"
+                placeholder="例如：24.4525"
+                class="w-full px-3 py-2 rounded-xl border border-borderTone bg-white text-sm focus:outline-none focus:ring-2 focus:ring-moss"
+              />
+            </div>
+
+            <div class="space-y-1">
+              <label for="manualLonInput" class="block text-xs font-semibold text-forest">
+                打卡經度（無 GPX 且非內建山頭時可填）
+              </label>
+              <input
+                id="manualLonInput"
+                type="number"
+                step="0.0001"
+                placeholder="例如：121.0158"
+                class="w-full px-3 py-2 rounded-xl border border-borderTone bg-white text-sm focus:outline-none focus:ring-2 focus:ring-moss"
+              />
+            </div>
+          </div>
+          <p class="text-[11px] text-muted">
+            💡 爬中級山或非百岳時，若未上傳 GPX，可直接填寫內建中級山名（如七星山主峰、加里山、鳶嘴山），或自行填入經緯度即可在地圖點亮打卡！
+          </p>
+        </div>
 
           <div class="space-y-1.5">
             <label for="hikeDateInput" class="block text-sm font-semibold text-forest">
@@ -2047,6 +2120,9 @@ ${trkpts}
       const hikeDate = (document.getElementById('hikeDateInput')?.value || '').trim();
       const companions = (document.getElementById('companionsInput')?.value || '').trim();
       const notes = (document.getElementById('notesInput')?.value || '').trim();
+      const category = (document.getElementById('mountainCategorySelect')?.value || '中級山').trim();
+      const manualLatRaw = document.getElementById('manualLatInput')?.value;
+      const manualLonRaw = document.getElementById('manualLonInput')?.value;
 
       if (!mountainName) {
         showToast('請輸入山岳名稱', 'warning');
@@ -2054,10 +2130,26 @@ ${trkpts}
       }
 
       const matched = matchPeakFromNameOrCoords(mountainName, draftGpxData?.points || []);
+      const parsedManualLat = manualLatRaw !== '' && manualLatRaw !== undefined ? Number(manualLatRaw) : NaN;
+      const parsedManualLon = manualLonRaw !== '' && manualLonRaw !== undefined ? Number(manualLonRaw) : NaN;
+      const hasManualCoord =
+        Number.isFinite(parsedManualLat) &&
+        Number.isFinite(parsedManualLon) &&
+        Math.abs(parsedManualLat) <= 90 &&
+        Math.abs(parsedManualLon) <= 180;
+
+      const resolvedPeakCoord =
+        matched.peakCoord ||
+        draftGpxData?.peakCoord ||
+        (hasManualCoord ? { lat: parsedManualLat, lon: parsedManualLon, ele: null } : null);
+
+      const resolvedCategory = TAIWAN_PEAK_COORDS[mountainName]?.category || category;
+
       const record = {
         id: `climb-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
         mountainName,
-        matchedPeakName: matched.matchedPeakName || draftGpxData?.matchedPeakName || '',
+        category: resolvedCategory,
+        matchedPeakName: matched.matchedPeakName || draftGpxData?.matchedPeakName || mountainName,
         peakElevation: matched.peakElevation || draftGpxData?.peakElevation || null,
         date: hikeDate || new Date().toISOString().slice(0, 10),
         companions,
@@ -2065,7 +2157,7 @@ ${trkpts}
         distanceKm: draftGpxData ? Number(draftGpxData.distanceKm) || 0 : 0,
         elevationGainM: draftGpxData ? Number(draftGpxData.elevationGainM) || 0 : 0,
         photos: draftPhotos.slice(0, 3).map((p) => p.url),
-        peakCoord: matched.peakCoord || draftGpxData?.peakCoord || null,
+        peakCoord: resolvedPeakCoord,
         points: Array.isArray(draftGpxData?.points) ? draftGpxData.points : [],
       };
 
@@ -2074,7 +2166,7 @@ ${trkpts}
       renderAll();
       resetClimbForm();
       focusRecordOnMap(record.id, true);
-      showToast(`已儲存「${mountainName}」並點亮台灣地圖！`, 'success');
+      showToast(`已打卡儲存「${mountainName}」（${resolvedCategory}）！`, 'success');
     }
 
     function resetClimbForm() {
@@ -2217,6 +2309,11 @@ ${trkpts}
             <div class="min-w-0">
               <div class="flex items-center gap-2">
                 <span class="font-bold text-sm text-forest truncate">⛰️ ${escapeHtml(rec.mountainName)}</span>
+                ${
+                  rec.category
+                    ? `<span class="text-[11px] px-2 py-0.5 rounded-full bg-white border border-borderTone text-moss font-semibold shrink-0">${escapeHtml(rec.category)}</span>`
+                    : ''
+                }
                 <span class="text-[11px] px-2 py-0.5 rounded-full bg-amberSoft text-amber-900 font-medium shrink-0">
                   ${escapeHtml(rec.date || '')}
                 </span>
@@ -2282,7 +2379,14 @@ ${trkpts}
               <div>
                 <div class="flex items-start justify-between gap-2">
                   <div>
-                    <h3 class="text-base font-bold text-forest">✨ ${escapeHtml(rec.mountainName)}</h3>
+                    <div class="flex flex-wrap items-center gap-1.5">
+                      <h3 class="text-base font-bold text-forest">✨ ${escapeHtml(rec.mountainName)}</h3>
+                      ${
+                        rec.category
+                          ? `<span class="text-[11px] px-2 py-0.5 rounded-full bg-white border border-borderTone text-moss font-semibold">${escapeHtml(rec.category)}</span>`
+                          : ''
+                      }
+                    </div>
                     <div class="text-xs text-muted mt-0.5">
                       日期：${escapeHtml(rec.date || '-')}
                       ${rec.companions ? `｜同行：${escapeHtml(rec.companions)}` : ''}
@@ -2511,6 +2615,8 @@ ${trkpts}
   </script>
 </body>
 </html>
+
+
 
 
 
