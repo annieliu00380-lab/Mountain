@@ -962,6 +962,87 @@
   <!-- 提示訊息框 -->
   <div id="toastBanner" class="hidden fixed top-16 right-3 sm:right-6 z-50 max-w-sm px-4 py-3 rounded-2xl shadow-lg border text-xs sm:text-sm font-medium transition-all"></div>
 
+  <!-- Firebase SDK (雲端跨裝置同步用) -->
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+    import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+    import { getFirestore, doc, getDoc, setDoc } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+    const rawConfig = typeof __firebase_config !== "undefined" ? __firebase_config : "";
+    const appId = typeof __app_id !== "undefined" ? __app_id : "annies-mountain-climb";
+    const initialToken = typeof __initial_auth_token !== "undefined" ? __initial_auth_token : "";
+
+    let firestoreDb = null;
+    let authReadyPromise = null;
+
+    if (rawConfig) {
+      try {
+        const firebaseConfig = JSON.parse(rawConfig);
+        const app = initializeApp(firebaseConfig);
+        const auth = getAuth(app);
+        firestoreDb = getFirestore(app);
+
+        authReadyPromise = (async () => {
+          if (initialToken) {
+            await signInWithCustomToken(auth, initialToken);
+          } else {
+            await signInAnonymously(auth);
+          }
+          return auth.currentUser;
+        })();
+      } catch (err) {
+        console.warn("Firebase 初始化略過:", err);
+      }
+    }
+
+    function getSharedJournalDocRef(code) {
+      if (!firestoreDb || !code) return null;
+      return doc(firestoreDb, "artifacts", appId, "public", "data", `shared_journal_${code}`);
+    }
+
+    window.cloudSyncProvider = {
+      isAvailable() {
+        return Boolean(firestoreDb && authReadyPromise);
+      },
+      async readJournal(code) {
+        if (!this.isAvailable()) {
+          throw new Error("雲端資料庫尚未設定");
+        }
+        const user = await authReadyPromise;
+        if (!user) {
+          throw new Error("尚未完成雲端身分驗證");
+        }
+        const ref = getSharedJournalDocRef(code);
+        const snap = await getDoc(ref);
+        if (!snap.exists()) {
+          return { exists: false, data: null };
+        }
+        return { exists: true, data: snap.data() };
+      },
+      async writeJournal(code, payload) {
+        if (!this.isAvailable()) {
+          throw new Error("雲端資料庫尚未設定");
+        }
+        const user = await authReadyPromise;
+        if (!user) {
+          throw new Error("尚未完成雲端身分驗證");
+        }
+        const ref = getSharedJournalDocRef(code);
+        const compactRecords = (Array.isArray(payload?.records) ? payload.records : []).map((rec) => ({
+          ...rec,
+          points: Array.isArray(rec.points) ? rec.points.slice(0, 600) : [],
+          photos: Array.isArray(rec.photos) ? rec.photos.slice(0, 2) : [],
+        }));
+        await setDoc(ref, {
+          updatedAt: new Date().toISOString(),
+          customTitle: String(payload?.customTitle || ""),
+          records: compactRecords,
+        });
+        return true;
+      },
+    };
+  </script>
+
   <!-- Leaflet JS -->
   <script
     src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
@@ -1296,6 +1377,10 @@
     }
 
     async function fetchCloudRecord(code, endpointIndex) {
+      if (window.cloudSyncProvider && window.cloudSyncProvider.isAvailable()) {
+        return await window.cloudSyncProvider.readJournal(code);
+      }
+
       const target = getCloudBucketUrl(code, endpointIndex);
       if (target.mode === 'keyvalue') {
         const res = await fetch(target.getUrl, {
@@ -1339,6 +1424,10 @@
     }
 
     async function writeCloudRecord(code, payloadObj, endpointIndex) {
+      if (window.cloudSyncProvider && window.cloudSyncProvider.isAvailable()) {
+        return await window.cloudSyncProvider.writeJournal(code, payloadObj);
+      }
+
       const target = getCloudBucketUrl(code, endpointIndex);
       const serialized = JSON.stringify(payloadObj);
 
